@@ -738,7 +738,8 @@
         interactive: true
       }).addTo(maskLayer);
       layer.on("click", event => {
-        L.DomEvent.stopPropagation(event);
+        // Leaflet bubbling and the document's dismiss handler are independent.
+        event.originalEvent?.stopPropagation();
         state.selectedFeatureId = feature.id;
         showFeatureDetail(feature);
         setOpenMenu("detailMenu");

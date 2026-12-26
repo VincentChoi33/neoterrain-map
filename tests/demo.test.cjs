@@ -67,7 +67,10 @@ test("inspection keeps the demo exportable and a new area clears it", () => {
   const count = polygons.length;
   assert.ok(count > 0);
   assert.equal(polygons[0].options.bubblingMouseEvents, false);
-  polygons[0].click({});
+  let reachedDocument = true;
+  const originalEvent = {stopPropagation() { reachedDocument = false; }};
+  polygons[0].click({originalEvent});
+  assert.equal(reachedDocument, false, "the document click listener would close Details");
   assert.equal(polygons.length, count);
   assert.match(control("featureDetail").innerHTML, /합성 데모/);
   assert.equal(control("exportGeoJsonBtn").disabled, false);

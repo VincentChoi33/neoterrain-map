@@ -1119,3 +1119,18 @@ dialog .rights {
     padding-inline: 8px;
   }
 }
+
+#meshProgress {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: grid;
+  place-items: center;
+  background: #18382e;
+  color: white;
+  padding: 24px;
+  text-align: center;
+}
+#landform[aria-busy="true"] .sculpt > :not(#meshProgress) {
+  visibility: hidden;
+}

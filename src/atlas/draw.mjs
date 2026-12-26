@@ -33,7 +33,7 @@ export function textures(scene, image) {
     N = n * 3;
   const base = surface(N),
     mask = surface(N),
-    ctx = base.getContext("2d");
+    ctx = base.getContext("2d", { willReadFrequently: true });
   ctx.drawImage(image, 0, 0, N, N);
   const colour = ctx.getImageData(0, 0, N, N);
   const pixels = colour.data;

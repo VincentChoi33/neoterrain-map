@@ -191,12 +191,15 @@
         <a href="https://github.com/VincentChoi33/neoterrain-map">GitHub</a>
       </p>
     </dialog>
-    <dialog id="landform">
+    <dialog id="landform" aria-labelledby="landformTitle">
       <header>
         <h2 id="landformTitle"></h2>
         <button data-close data-tip="Close" data-tip-ko="닫기"><i data-icon="x"></i></button>
       </header>
       <div class="sculpt">
+        <div id="meshProgress" role="status" hidden>
+          <span data-ko="고도 자료로 3D 지형을 만드는 중">Building the terrain from elevation samples…</span>
+        </div>
         <canvas
           id="mesh"
           tabindex="0"

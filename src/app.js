@@ -23,6 +23,21 @@
     }
   }
 
+  const LANGUAGE_KEY = "neoterrain_language";
+  function preference(key) {
+    try { return localStorage.getItem(key); } catch { return null; }
+  }
+
+  function initialLanguage() {
+    const requested = new URL(window.location.href).searchParams.get("lang");
+    const saved = preference(LANGUAGE_KEY);
+    return [requested, saved].find(v => v === "ko" || v === "en")
+      || (navigator.language.toLowerCase().startsWith("ko") ? "ko" : "en");
+  }
+
+  let language = initialLanguage();
+  const t = (ko, en) => language === "ko" ? ko : en;
+
   const state = {
     mode: "inspect",
     aoi: null,
@@ -30,13 +45,16 @@
     selectedFeatureId: null,
     opacity: 0.62,
     useReasonColors: true,
-    samApiUrl: samEndpoint(localStorage.getItem(SAM_API_STORAGE)),
+    samApiUrl: samEndpoint(preference(SAM_API_STORAGE)),
     samStatus: "idle",
     analysisBusy: false,
     lastSamGrid: null
   };
 
   const el = {
+    languageToggle: document.getElementById("languageToggle"),
+    quickDemo: document.getElementById("quickDemo"),
+    startHint: document.getElementById("startHint"),
     aoiStatus: document.getElementById("aoiStatus"),
     analysisStatus: document.getElementById("analysisStatus"),
     featureCount: document.getElementById("featureCount"),
@@ -153,7 +171,7 @@
   function setDrawMode(active) {
     state.mode = active ? "draw-aoi" : "inspect";
     map.getContainer().style.cursor = active ? "crosshair" : "";
-    el.drawAoiBtn.textContent = active ? "AOI 지정 중" : "AOI 지정";
+    el.drawAoiBtn.textContent = active ? t("AOI 지정 중", "Drawing…") : t("AOI 지정", "Draw area");
     el.drawAoiBtn.classList.toggle("active", active);
   }
 
@@ -169,15 +187,15 @@
   function setSamStatus(status, message) {
     state.samStatus = status;
     const labels = {
-      idle: "대기",
-      saved: "저장됨",
-      checking: "확인중",
-      ready: "연결됨",
+      idle: t("대기", "Idle"),
+      saved: t("저장됨", "Saved"),
+      checking: t("확인중", "Checking"),
+      ready: t("연결됨", "Connected"),
       queued: "0%",
       running: "12%",
-      polling: "진행중",
+      polling: t("진행중", "Running"),
       completed: "100%",
-      failed: "실패"
+      failed: t("실패", "Failed")
     };
     el.samStatus.textContent = message || labels[status] || status;
   }
@@ -192,9 +210,10 @@
     state.analysisBusy = active;
     el.runAnalysisBtn.disabled = active;
     el.demoAnalysisBtn.disabled = active;
+    el.quickDemo.disabled = active;
     el.checkSamApiBtn.disabled = active;
-    el.analysisStatus.textContent = message || (active ? "분석중" : state.features.length ? "완료" : "대기");
-    el.runAnalysisBtn.textContent = active ? "분석 중..." : "분석 실행";
+    el.analysisStatus.textContent = message || (active ? t("분석중", "Running") : state.features.length ? t("완료", "Ready") : t("대기", "Idle"));
+    el.runAnalysisBtn.textContent = active ? t("분석 중...", "Running…") : t("SAM 분석", "Run SAM");
   }
 
   function hash(seed) {
@@ -217,12 +236,12 @@
 
   function reasonLabel(reason) {
     return {
-      water: "수계/물",
-      steep_slope: "급경사",
-      structure: "구조물",
-      wet_ground: "습지/연약지반",
-      dense_vegetation: "고밀도 식생",
-      shadow_unknown: "그림자/불확실"
+      water: t("수계/물", "Water"),
+      steep_slope: t("급경사", "Steep slope"),
+      structure: t("구조물", "Structure"),
+      wet_ground: t("습지/연약지반", "Wet or soft ground"),
+      dense_vegetation: t("고밀도 식생", "Dense vegetation"),
+      shadow_unknown: t("그림자/불확실", "Shadow or unknown")
     }[reason] || reason;
   }
 
@@ -269,6 +288,29 @@
     ]);
   }
 
+  // Keep stable reason codes and geometry in exports when the UI language changes.
+  function localizedNote(feature) {
+    if (!feature.properties.note) return "";
+    if (!feature.source.includes(DEMO_SOURCE)) {
+      return feature.severity === "blocked"
+        ? t("SAM3.1 no-go 후보", "Potential obstacle from SAM 3.1")
+        : t("SAM3.1 판독 불확실 후보", "Uncertain region from SAM 3.1");
+    }
+    return {
+      water: t("선형 수계 또는 저수면 후보", "Example channel or water surface"),
+      wet_ground: t("저지대/습윤 지표 후보", "Example low or wet ground"),
+      structure: t("건물/인공 구조물 후보", "Example building or structure"),
+      shadow_unknown: t("그림자/구름/판독 불확실 영역", "Example shadow or cloud")
+    }[feature.reason] || "";
+  }
+
+  function relabelFeatures() {
+    for (const feature of state.features) {
+      feature.reasonLabel = reasonLabel(feature.reason);
+      if (feature.properties.note) feature.properties.note = localizedNote(feature);
+    }
+  }
+
   function featureMeta(id, reason, severity, confidence, geometry, extra = {}) {
     return {
       id,
@@ -285,7 +327,7 @@
   function generateAnalysis() {
     const bounds = aoiBounds();
     if (!bounds) {
-      toast("먼저 AOI를 지정하세요.");
+      toast(t("먼저 AOI를 지정하세요.", "Select an area first."));
       return;
     }
 
@@ -365,11 +407,12 @@
 
     state.lastSamGrid = null;
     state.features = features;
+    relabelFeatures();
     state.selectedFeatureId = features[0]?.id || null;
     renderMasks();
     updateUi();
     if (features[0]) showFeatureDetail(features[0]);
-    toast("합성 데모입니다. 수치와 도형은 예시입니다.");
+    toast(t("합성 데모입니다. 수치와 도형은 예시입니다.", "Synthetic demo. Select a shape for details."));
   }
 
   function aoiMetrics(bounds) {
@@ -431,7 +474,7 @@
     const response = await fetch(url, { ...options, headers });
     const data = await response.json().catch(() => ({}));
     if (!response.ok && !data.statusUrl && !data.status_url) {
-      throw new Error(data.message || data.error || `SAM 서버 ${response.status}`);
+      throw new Error(data.message || data.error || `${t("SAM 서버", "SAM server")} ${response.status}`);
     }
     return { data, responseUrl: response.url || url };
   }
@@ -453,7 +496,7 @@
     }
 
     const statusUrl = data?.statusUrl || data?.status_url || data?.pollUrl || data?.poll_url;
-    if (!statusUrl) throw new Error("SAM 응답에 segmentation grid 또는 statusUrl이 없습니다.");
+    if (!statusUrl) throw new Error(t("SAM 응답에 segmentation grid 또는 statusUrl이 없습니다.", "SAM returned no grid or status URL."));
 
     const pollUrl = absoluteUrl(statusUrl, baseUrl);
     for (let attempt = 0; attempt < 180; attempt++) {
@@ -463,7 +506,7 @@
       const poll = await fetchSamJson(pollUrl, { cache: "no-store" });
       const status = String(poll.data?.status || poll.data?.state || "").toLowerCase();
       if (["failed", "error", "cancelled"].includes(status)) {
-        throw new Error(poll.data?.message || poll.data?.error || "SAM inference failed");
+        throw new Error(poll.data?.message || poll.data?.error || t("SAM 추론 실패", "SAM inference failed"));
       }
       if (["succeeded", "success", "complete", "completed", "done", "ready"].includes(status) || isSamGridPayload(poll.data)) {
         return resolveSamResponse(poll.data, poll.responseUrl);
@@ -474,7 +517,7 @@
         return resolveSamResponse(result.data, result.responseUrl);
       }
     }
-    throw new Error("SAM polling timeout");
+    throw new Error(t("SAM 응답 대기 시간 초과", "SAM polling timed out."));
   }
 
   function classifySamRecord(record) {
@@ -606,13 +649,13 @@
   async function runSamAnalysis() {
     const bounds = aoiBounds();
     if (!bounds) {
-      toast("먼저 AOI를 지정하세요.");
+      toast(t("먼저 AOI를 지정하세요.", "Select an area first."));
       return;
     }
     const apiUrl = samEndpoint(el.samApiUrl.value);
     if (!apiUrl) {
-      setSamStatus("failed", "서버 없음");
-      toast("SAM 서버 주소를 입력하세요.");
+      setSamStatus("failed", t("서버 없음", "No server"));
+      toast(t("SAM 서버 주소를 입력하세요.", "Enter a SAM server address in the SAM3.1 menu."));
       return;
     }
 
@@ -631,13 +674,14 @@
       const features = featuresFromSamGrid(grid);
       state.lastSamGrid = grid;
       state.features = features;
+      relabelFeatures();
       state.selectedFeatureId = features[0]?.id || null;
       renderMasks();
       updateUi();
       if (features[0]) showFeatureDetail(features[0]);
       setSamStatus("completed", "100%");
       el.analysisStatus.textContent = "100%";
-      toast(`SAM3.1 마스크 ${features.length}개를 표시했습니다.`);
+      toast(t(`SAM3.1 마스크 ${features.length}개를 표시했습니다.`, `Showing ${features.length} SAM masks.`));
     } catch (err) {
       console.warn("SAM analysis failed:", err);
       state.features = [];
@@ -646,8 +690,8 @@
       renderMasks();
       updateUi();
       setSamStatus("failed");
-      el.featureDetail.textContent = `SAM3.1 분석 실패: ${err.message || err}`;
-      toast("SAM3.1 분석 실패");
+      el.featureDetail.textContent = `${t("SAM3.1 분석 실패", "SAM analysis failed")}: ${err.message || err}`;
+      toast(t("SAM3.1 분석 실패", "SAM analysis failed"));
     } finally {
       setBusy(false);
     }
@@ -656,7 +700,7 @@
   async function checkSamApi() {
     const apiUrl = samEndpoint(el.samApiUrl.value);
     if (!apiUrl) {
-      toast("SAM 서버 주소를 입력하세요.");
+      toast(t("SAM 서버 주소를 입력하세요.", "Enter a SAM server address in the SAM3.1 menu."));
       return;
     }
     setSamStatus("checking");
@@ -665,10 +709,10 @@
       const result = await fetchSamJson(healthUrl, { cache: "no-store" });
       if (result.data?.status !== "ok") throw new Error("healthz status is not ok");
       setSamStatus("ready");
-      toast("SAM 서버 연결 확인됨");
+      toast(t("SAM 서버 연결 확인됨", "SAM server connected."));
     } catch (err) {
       setSamStatus("failed");
-      toast(`SAM 서버 연결 실패: ${err.message || err}`);
+      toast(`${t("SAM 서버 연결 실패", "Server check failed")}: ${err.message || err}`);
     }
   }
 
@@ -750,7 +794,10 @@
         L.marker(center, {
           icon: L.divIcon({
             className: "mask-label",
-            html: `${feature.severity === "blocked" ? "NO-GO" : "불확실"} ${Math.round(feature.confidence * 100)}%`
+            iconSize: null,
+            html: feature.source.includes(DEMO_SOURCE)
+              ? `<span>${t("예시", "Demo")} · ${feature.reasonLabel}</span>`
+              : `<span>${feature.severity === "blocked" ? t("장애물", "Obstacle") : t("불확실", "Uncertain")} ${Math.round(feature.confidence * 100)}%</span>`
           }),
           interactive: false
         }).addTo(maskLayer);
@@ -762,31 +809,33 @@
     const props = feature.properties || {};
     const demo = feature.source.includes(DEMO_SOURCE);
     el.featureDetail.innerHTML = `
-      <h3>${feature.severity === "blocked" ? "못 가는 영역" : "불확실 영역"}</h3>
+      <h3>${feature.severity === "blocked" ? t("못 가는 영역", "Potential obstacle") : t("불확실 영역", "Uncertain area")}</h3>
       <dl>
-        <dt>근거</dt><dd>${feature.reasonLabel}</dd>
-        <dt>${demo ? "예시 점수" : "신뢰도"}</dt><dd>${Math.round(feature.confidence * 100)}%</dd>
-        <dt>출처</dt><dd>${demo ? "합성 데모" : feature.source.join(", ")}</dd>
-        ${props.slopeDeg ? `<dt>${demo ? "예시 경사" : "추정 경사"}</dt><dd>${props.slopeDeg}도</dd>` : ""}
-        ${props.note ? `<dt>메모</dt><dd>${props.note}</dd>` : ""}
+        <dt>${t("근거", "Reason")}</dt><dd>${feature.reasonLabel}</dd>
+        <dt>${demo ? t("예시 점수", "Sample score") : t("신뢰도", "Confidence")}</dt><dd>${Math.round(feature.confidence * 100)}%</dd>
+        <dt>${t("출처", "Source")}</dt><dd>${demo ? t("합성 데모", "Synthetic demo") : feature.source.join(", ")}</dd>
+        ${props.slopeDeg ? `<dt>${demo ? t("예시 경사", "Sample slope") : t("추정 경사", "Est. slope")}</dt><dd>${props.slopeDeg}°</dd>` : ""}
+        ${props.note ? `<dt>${t("메모", "Note")}</dt><dd>${props.note}</dd>` : ""}
       </dl>
     `;
   }
 
   function updateUi() {
     const bounds = aoiBounds();
-    el.aoiStatus.textContent = bounds ? "지정됨" : "미지정";
+    el.startHint.hidden = Boolean(bounds);
+    el.aoiStatus.textContent = bounds ? t("지정됨", "Selected") : t("미지정", "Select area");
     if (!state.analysisBusy) {
       el.analysisStatus.textContent = state.features[0]?.source.includes(DEMO_SOURCE)
-        ? "합성 데모" : state.features.length ? "완료" : "대기";
+        ? t("합성 데모", "Synthetic demo") : state.features.length ? t("완료", "Ready") : t("대기", "Idle");
     }
-    el.featureCount.textContent = `${state.features.length}개`;
+    const count = state.features.length;
+    el.featureCount.textContent = t(`${count}개`, `${count} ${count === 1 ? "shape" : "shapes"}`);
     el.exportGeoJsonBtn.disabled = state.features.length === 0;
     el.exportJsonBtn.disabled = state.features.length === 0;
     if (!state.features.length) {
       el.featureDetail.textContent = bounds
-        ? "분석 실행을 누르면 SAM3.1 no-go/uncertain 마스크가 생성됩니다."
-        : "AOI를 지정하고 분석을 실행하세요. 마스크를 클릭하면 근거와 신뢰도가 표시됩니다.";
+        ? t("분석 실행을 누르면 SAM3.1 no-go/uncertain 마스크가 생성됩니다.", "Choose Try demo for sample masks or run SAM with your own server.")
+        : t("AOI를 지정하고 분석을 실행하세요. 마스크를 클릭하면 근거와 신뢰도가 표시됩니다.", "Choose Try demo or select an area. Select a shape for details.");
     }
   }
 
@@ -805,7 +854,7 @@
     }, 0);
     if (bounds.getNorth() === bounds.getSouth() || bounds.getEast() === bounds.getWest()) return;
     setAoi(bounds, "draw");
-    toast("AOI가 지정됐습니다.");
+    toast(t("AOI가 지정됐습니다.", "Area selected."));
   }
 
   function setOpenMenu(panelId) {
@@ -867,12 +916,12 @@
 
   el.drawAoiBtn.addEventListener("click", () => {
     setDrawMode(state.mode !== "draw-aoi");
-    if (state.mode === "draw-aoi") toast("지도에서 드래그해서 AOI를 지정하세요.");
+    if (state.mode === "draw-aoi") toast(t("지도에서 드래그해서 AOI를 지정하세요.", "Drag on the map to select your area."));
   });
 
   el.screenAoiBtn.addEventListener("click", () => {
     setAoi(map.getBounds(), "screen");
-    toast("현재 화면을 AOI로 지정했습니다.");
+    toast(t("현재 화면을 AOI로 지정했습니다.", "Map view selected."));
   });
 
   map.on("click", event => {
@@ -880,7 +929,69 @@
     if (state.mode !== "draw-aoi") {
       const size = Number(el.aoiSize.value || 2);
       setAoi(boundsFromCenter(event.latlng, size), "click");
-      toast(`${size}km AOI가 지정됐습니다.`);
+      toast(t(`${size}km AOI가 지정됐습니다.`, `Selected a ${size} km square.`));
+    }
+  });
+
+  function renderLanguage() {
+    document.documentElement.lang = language;
+    for (const [selector, label] of [
+      [".leaflet-control-zoom-in", t("확대", "Zoom in")],
+      [".leaflet-control-zoom-out", t("축소", "Zoom out")]
+    ]) {
+      for (const button of document.querySelectorAll(selector)) {
+        button.title = label;
+        button.setAttribute("aria-label", label);
+      }
+    }
+    el.languageToggle.textContent = t("EN", "한국어");
+    el.languageToggle.setAttribute("aria-label", t("Switch to English", "한국어로 전환"));
+    for (const node of document.querySelectorAll("[data-en]")) {
+      node.dataset.ko ??= node.textContent;
+      node.textContent = t(node.dataset.ko, node.dataset.en);
+    }
+    for (const node of document.querySelectorAll("[data-aria-en]")) {
+      node.dataset.ariaKo ??= node.getAttribute("aria-label");
+      node.setAttribute("aria-label", t(node.dataset.ariaKo, node.dataset.ariaEn));
+    }
+    if (!state.analysisBusy) {
+      setSamStatus(state.samStatus);
+      setBusy(false);
+    } else {
+      el.runAnalysisBtn.textContent = t("분석 중...", "Running…");
+    }
+    el.drawAoiBtn.textContent = state.mode === "draw-aoi" ? t("AOI 지정 중", "Drawing…") : t("AOI 지정", "Draw area");
+    relabelFeatures();
+    renderMasks();
+    updateUi();
+    const current = state.features.find(f => f.id === state.selectedFeatureId);
+    if (current) showFeatureDetail(current);
+    el.toast.hidden = true;
+  }
+
+  el.languageToggle.addEventListener("click", event => {
+    event?.stopPropagation();
+    language = language === "ko" ? "en" : "ko";
+    try { localStorage.setItem(LANGUAGE_KEY, language); } catch { /* session only */ }
+    const address = new URL(window.location.href);
+    address.searchParams.set("lang", language);
+    if (address.protocol !== "file:") window.history.replaceState(null, "", address);
+    renderLanguage();
+  });
+  el.quickDemo.addEventListener("click", () => {
+    if (state.analysisBusy) return;
+    if (state.mode === "draw-aoi") setDrawMode(false);
+    // Show both types when starting a fresh example after filtering a prior run.
+    el.noGoToggle.checked = true;
+    el.uncertainToggle.checked = true;
+    if (!state.aoi) {
+      setAoi(boundsFromCenter(map.getCenter(), Number(el.aoiSize.value || 2)), "demo");
+    }
+    generateAnalysis();
+    // Keep the full example on screen below the controls, also on phones.
+    if (map.fitBounds) {
+      const top = document.querySelector(".topbar").getBoundingClientRect().bottom;
+      map.fitBounds(aoiBounds(), { paddingTopLeft: [18, top + 16], paddingBottomRight: [18, 44], animate: false });
     }
   });
 
@@ -892,13 +1003,14 @@
   el.saveSamApiBtn.addEventListener("click", () => {
     const url = samEndpoint(el.samApiUrl.value);
     if (el.samApiUrl.value.trim() && !url) {
-      toast("직접 관리하는 HTTP 또는 HTTPS 서버 주소를 입력하세요.");
+      toast(t("직접 관리하는 HTTP 또는 HTTPS 서버 주소를 입력하세요.", "Enter an HTTP or HTTPS address for a server you control."));
       return;
     }
     state.samApiUrl = url;
-    localStorage.setItem(SAM_API_STORAGE, state.samApiUrl);
+    try { localStorage.setItem(SAM_API_STORAGE, state.samApiUrl); }
+    catch { toast(t("이 브라우저에서는 설정을 저장할 수 없습니다.", "This browser cannot save settings.")); return; }
     setSamStatus("saved");
-    toast("SAM 서버 주소를 저장했습니다.");
+    toast(t("SAM 서버 주소를 저장했습니다.", "Saved the server setting."));
   });
   el.checkSamApiBtn.addEventListener("click", checkSamApi);
   el.noGoToggle.addEventListener("change", renderMasks);
@@ -919,5 +1031,5 @@
     geojson: toGeoJson()
   }));
 
-  updateUi();
+  renderLanguage();
 })();

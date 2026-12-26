@@ -19,12 +19,12 @@ The [comparison script](../tools/ride-comparison.mjs) uses the [same trials](../
 
 | Speed | Trail, original | Trail, strip | Firm, original | Firm, strip |
 | ---: | ---: | ---: | ---: | ---: |
-| 8 km/h | 1.04 | 1.84 | 0.91 | 1.62 |
-| 16 km/h | 2.12 | 6.05 | 2.01 | 5.72 |
-| 24 km/h | 2.43 | 6.47 | 3.34 | 8.28 |
-| 32 km/h | 3.06 | 7.67 | 5.23 | 8.83 |
-| 40 km/h | 3.94 | 8.97 | 5.95 | 9.76 |
-| 48 km/h | 4.87 | 9.51 | 5.93 | 10.31 |
+| 8 km/h | 1.03 | 1.84 | 0.90 | 1.62 |
+| 16 km/h | 2.09 | 5.94 | 1.97 | 5.62 |
+| 24 km/h | 2.38 | 6.36 | 3.29 | 8.06 |
+| 32 km/h | 3.03 | 7.54 | 5.10 | 8.81 |
+| 40 km/h | 3.90 | 8.84 | 5.96 | 9.72 |
+| 48 km/h | 4.77 | 9.45 | 5.96 | 10.27 |
 
 Peak response is measured from station 12 m to 20 m. The window includes the road already beneath the bump. The difference between the peaks can include a change in the instant at which the maximum occurs. It is specific to this model, line and surface.
 
@@ -38,7 +38,7 @@ Peak response is measured from station 12 m to 20 m. The window includes the roa
 
 ## A guided seven-degree-of-freedom model
 
-[The integrator](../src/drive/dynamics.mjs) advances chassis heave, pitch, roll and four wheel heights using semi-implicit Euler steps of 1/240 s. The four corners have independent tyre loads. For each suspension, the small-angle body mount height is the centre height plus the lateral arm times roll and the longitudinal arm times pitch. The spring and damper use the length and relative speed between that mount and its wheel. Progressive stops limit compression and extension. A left–right coupling acts on each axle.
+[The integrator](../src/drive/dynamics.mjs) advances chassis heave, pitch, roll and four wheel heights at 240 Hz using a coupled, four-stage Runge–Kutta step. Each stage evaluates every corner at the same instant, with the ground height interpolated linearly between consecutive wheel samples. The suspension forces, acceleration, travel and contact indicators are sampled again at the completed state. Contact switches and sampled road inputs limit the overall accuracy. The four corners have independent tyre loads. For each suspension, the small-angle body mount height is the centre height plus the lateral arm times roll and the longitudinal arm times pitch. The spring and damper use the length and relative speed between that mount and its wheel. Progressive stops limit compression and extension. A left–right coupling acts on each axle.
 
 | Parameter | Value |
 | --- | ---: |
@@ -65,6 +65,28 @@ The virtual roof sensor casts 104 × 28 rays over a 126° horizontal fan, from �
 On software WebGL the viewer uses a lighter terrain mesh, directional light computed per vertex and, where available, a single-sample drawing buffer. Edges can look coarser. The numerical surface, integration frequency, ray count and export values stay the same. A settled, paused view redraws on camera, display or asset changes.
 
 The display keeps up to fourteen fading sweeps sampled at intervals of at least 0.2 simulated seconds. **LiDAR → Telemetry → PLY** saves the latest individual sweep in metres, with x right, y up and z equal to negative station. There are no recorded sensor frames or inferred labels.
+
+## Frequency response check
+
+Run `node tools/ride-response.mjs` to compare the full-car calculation against a continuous-time reference. All wheels receive the same sinusoidal 1 mm displacement. This keeps the tyres loaded and the stops inactive. The symmetry suppresses pitch and roll, so each corner carries a quarter of the body mass. The [reference calculation](../tools/ride-response.mjs) solves the resulting two-mass system directly in the frequency domain.
+
+Let `S = k_s + iωc_s` and `T = k_t + iωc_t` describe the suspension and tyre. For input amplitude `A`, quarter body mass `m_s` and unsprung mass `m_u`, the predicted body acceleration amplitude is
+
+```text
+ω² A |S T| / |(S − m_s ω²)(S + T − m_u ω²) − S²|
+```
+
+The numerical check discards eight seconds of transients and fits the sine and cosine components over the next eight seconds. It tests both dampers at 0.5, 1, 1.5, 2, 3, 5, 8, 10, 12 and 15 Hz.
+
+| Integration rate | Largest relative amplitude error across 20 cases |
+| ---: | ---: |
+| 240 Hz, interactive | 1.057% |
+| 480 Hz | 0.266% |
+| 960 Hz | 0.067% |
+
+The earlier semi-implicit update reached 18.97% in this same comparison. That check caught a timing mismatch between road height and vehicle state. The peak values above were recomputed with the coupled solver. The comparison covers small, symmetric motion only. It cannot validate a physical vehicle, wheel lift or impacts on real terrain.
+
+As a separate check on the 24 km/h example, the same sampled road heights and prescribed accelerations were integrated with a separate Python implementation using SciPy DOP853 on each 1/240 s interval. With relative tolerance 1e−10 and absolute tolerance 1e−11, the reference peaks were 6.364578 and 8.063829 m/s² with the strip, and 2.384577 and 3.289667 m/s² without it. All four browser-model peaks were within 0.0005 m/s² of that calculation at the same sample times. Shared inputs and assumptions remain a limit.
 
 ## Checks and assets
 

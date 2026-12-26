@@ -1260,3 +1260,11 @@ dialog dd {
     bottom: 197px;
   }
 }
+
+/* Limit CPU composition on devices without hardware WebGL. */
+#world.software ~ .modes,
+#world.software ~ .dock,
+#world.software ~ .telemetry,
+#world.software ~ header nav > * {
+  backdrop-filter: none;
+}

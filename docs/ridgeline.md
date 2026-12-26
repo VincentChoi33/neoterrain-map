@@ -62,6 +62,8 @@ For a published example of the full-car model family, see [Applied Sciences 13, 
 
 The virtual roof sensor casts 104 × 28 rays over a 126° horizontal fan, from −54° to +3° vertically, out to 38 m. It includes the simulated pitch and roll. Each ray advances by 0.4 m, then refines the first detected sign change by nine bisections. Very narrow features between samples may be missed. The scan measures the ideal ground only. Trees and loose stones are scenery. The points are coloured by height relative to the road's broad longitudinal profile.
 
+On software WebGL the viewer uses a lighter terrain mesh, directional light computed per vertex and, where available, a single-sample drawing buffer. Edges can look coarser. The numerical surface, integration frequency, ray count and export values stay the same. A settled, paused view redraws on camera, display or asset changes.
+
 The display keeps up to fourteen fading sweeps sampled at intervals of at least 0.2 simulated seconds. **LiDAR → Telemetry → PLY** saves the latest individual sweep in metres, with x right, y up and z equal to negative station. There are no recorded sensor frames or inferred labels.
 
 ## Checks and assets

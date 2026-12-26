@@ -185,8 +185,8 @@ function dust(scene) {
 }
 
 export function viewer(host, run, fail) {
-  const canvas = document.createElement("canvas");
-  const ctx = canvas.getContext("webgl2", {
+  let canvas = document.createElement("canvas");
+  let ctx = canvas.getContext("webgl2", {
     antialias: true,
     powerPreference: "high-performance",
     alpha: false,
@@ -197,7 +197,26 @@ export function viewer(host, run, fail) {
   const ext = ctx.getExtension("WEBGL_debug_renderer_info");
   const light =
     !!ext && /swiftshader|llvmpipe|software rasterizer/i.test(ctx.getParameter(ext.UNMASKED_RENDERER_WEBGL));
-  const gl = new T.WebGLRenderer({ canvas, context: ctx, antialias: true });
+  // Context attributes cannot be changed once set. On a confirmed
+  // software backend, try a single-sample surface before any renderer,
+  // texture or event handler exists. Keep the original if unavailable.
+  if (light) {
+    host.classList.add("software");
+    if (ctx.getContextAttributes()?.antialias) {
+      const plain = document.createElement("canvas");
+      const second = plain.getContext("webgl2", {
+        antialias: false,
+        alpha: false,
+        powerPreference: "high-performance",
+      });
+      if (second) {
+        ctx.getExtension("WEBGL_lose_context")?.loseContext();
+        ctx = second;
+        canvas = plain;
+      }
+    }
+  }
+  const gl = new T.WebGLRenderer({ canvas, context: ctx });
   gl.toneMapping = T.ACESFilmicToneMapping;
   gl.toneMappingExposure = 1.12;
   gl.shadowMap.enabled = !light;
@@ -218,7 +237,11 @@ export function viewer(host, run, fail) {
   const rim = new T.DirectionalLight(0xb7d7ff, 0.64);
   rim.position.set(12, 8, -35);
   scene.add(rim);
-  const path = landscape(scene, run, light);
+  let dirty = true;
+  const invalidate = () => {
+    dirty = true;
+  };
+  const path = landscape(scene, run, light, invalidate);
   const car = makeVehicle(scene),
     puffs = dust(scene),
     sensor = lidar(scene),
@@ -230,11 +253,18 @@ export function viewer(host, run, fail) {
     kind = "chase",
     drag,
     scan = null,
-    dpr = light ? Math.min(1, 840 / Math.max(1, host.clientWidth)) : Math.min(devicePixelRatio, 1.45);
+    dpr = 1,
+    lastWidth = 0;
   let slowFrames = 0;
   function resize() {
+    invalidate();
     if (!host.clientWidth || !host.clientHeight) return;
-    gl.setPixelRatio(dpr);
+    if (lastWidth !== host.clientWidth) {
+      lastWidth = host.clientWidth;
+      slowFrames = 0;
+      dpr = light ? Math.min(1, 840 / lastWidth) : Math.min(devicePixelRatio, 1.45);
+    }
+    if (gl.getPixelRatio() !== dpr) gl.setPixelRatio(dpr);
     gl.setSize(host.clientWidth, host.clientHeight, false);
     camera.aspect = host.clientWidth / host.clientHeight;
     camera.updateProjectionMatrix();
@@ -244,6 +274,7 @@ export function viewer(host, run, fail) {
   resize();
 
   function setCamera(value) {
+    invalidate();
     angle = 0;
     lift = 0;
     kind = value;
@@ -278,8 +309,26 @@ export function viewer(host, run, fail) {
   );
   shadow.frustumCulled = false;
   scene.add(shadow);
-  let old = null;
+  let old = null,
+    shownStep = -1,
+    shownDamper = null,
+    shownStrip = null;
   function render(run, key, dt) {
+    // A paused frame needs no GPU work once the chase camera settles.
+    // Changing the damper, orbit, zoom or strip must still repaint it.
+    if (
+      !dirty &&
+      old === run &&
+      shownStep === run.index &&
+      shownDamper === key &&
+      shownStrip === run.bump &&
+      smoothCentre.distanceToSquared(target) < 1e-6
+    )
+      return scan;
+    dirty = false;
+    shownStep = run.index;
+    shownDamper = key;
+    shownStrip = run.bump;
     const mobile = camera.aspect < 0.94;
     const scanning = kind === "scan";
     const rig = kind === "rig";
@@ -353,6 +402,7 @@ export function viewer(host, run, fail) {
   });
   canvas.addEventListener("pointermove", (e) => {
     if (!drag || !canvas.hasPointerCapture(e.pointerId)) return;
+    invalidate();
     angle += (drag.x - e.clientX) * 0.008;
     lift = clamp(lift + (e.clientY - drag.y) * 0.005, -0.26, 0.88);
     drag.x = e.clientX;
@@ -364,6 +414,7 @@ export function viewer(host, run, fail) {
     "wheel",
     (e) => {
       e.preventDefault();
+      invalidate();
       zoom = clamp(zoom * Math.exp(e.deltaY * 0.0015), 0.72, 1.62);
     },
     { passive: false },

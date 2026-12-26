@@ -935,6 +935,7 @@
 
   function renderLanguage() {
     document.documentElement.lang = language;
+    for (const link of document.querySelectorAll(".brand a")) link.href = "./?lang=" + language;
     for (const [selector, label] of [
       [".leaflet-control-zoom-in", t("확대", "Zoom in")],
       [".leaflet-control-zoom-out", t("축소", "Zoom out")]

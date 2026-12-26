@@ -1,5 +1,7 @@
 # Connect a SAM 3.1 server
 
+Use the [SAM workspace](../workspace.html) for server inference. The main terrain explorer uses bundled geospatial data and has no server setting.
+
 The browser can remember an endpoint from a previous session. A fresh browser starts with no server configured. Check the address before submitting an area. A server you configure receives the selected bounds and grid settings.
 
 The [tile exporter](../server/export_aoi_tiles.py) needs Pillow. The [segmentation script](../server/run_sam3_passability.py) uses PyTorch, OpenCV, NumPy, Pillow and the SAM 3 Python package. Supply a compatible local model checkpoint and tokenizer vocabulary. The model files are separate from this repository.
@@ -17,7 +19,7 @@ For a remote host, forward the port from your computer. Replace `develop` with y
 ssh -N -L 8787:127.0.0.1:8787 develop
 ```
 
-In the local map's **SAM3.1** menu, enter `http://127.0.0.1:8787/sam/roi`. Save the address and check the connection. Select an area and use the primary button at the top right to start analysis.
+Open [the local workspace](http://127.0.0.1:8140/workspace.html?lang=en). In its **SAM3.1** menu, enter `http://127.0.0.1:8787/sam/roi`. Save the address and check the connection. Select an area and use **Run SAM** to start analysis.
 
 ## Request and response
 

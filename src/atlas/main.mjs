@@ -90,7 +90,7 @@ const view = { cx: 0.5, cy: 0.5, zoom: 1, mode: "split", split: 0.46 };
 let manifest,
   loadId = 0,
   drag = null;
-let firstRelief = params.get("view") === "3d";
+
 const pointers = new Map();
 const path = "assets/scenes/";
 const action = (id, fn) => $(id).addEventListener("click", fn);
@@ -334,13 +334,11 @@ async function load(id) {
     $("loading").hidden = true;
     for (const el of [$("export"), $("threshold"), $("draw"), $("select"), $("clear"), $("relief")])
       el.disabled = false;
-    if (firstRelief) {
-      firstRelief = false;
-      if (!document.querySelector("dialog[open]")) $("relief").click();
-    }
+    if (landform.open) startMesh();
   } catch (e) {
     if (serial !== loadId) return;
     state.scene = null;
+    if (landform.open) landform.close();
     $("loading").querySelector("span").textContent = t(
       "Could not open this landscape.",
       "지형 자료를 불러오지 못했습니다.",
@@ -634,9 +632,7 @@ $("downloads").addEventListener("click", (e) => {
 const resize = new ResizeObserver(paint);
 resize.observe(graph);
 resize.observe(raster);
-localize();
-load(state.id);
-document.fonts.ready.then(paint);
+
 // Keep the main map and the selected A–B section intact while orbiting.
 let model;
 const landform = $("landform");
@@ -646,13 +642,19 @@ const setDrape = (mode) => {
     b.setAttribute("aria-pressed", Number(b.dataset.layer) === mode);
   $("split3").hidden = mode !== 1;
 };
+let meshRequest = 0;
+function busyMesh(busy) {
+  landform.setAttribute("aria-busy", String(busy));
+  $("meshProgress").hidden = !busy;
+  $("gain").disabled = busy;
+}
 function unavailable() {
+  busyMesh(false);
   $("no3d").hidden = false;
   landform.classList.add("flat");
   $("gain").disabled = true;
 }
-action("relief", () => {
-  if (!state.scene) return;
+function showRelief() {
   setParam("view", "3d");
   $("landformTitle").textContent = text(places[state.id].name) + " · " + t("3D terrain", "3D 지형");
   $("no3d").hidden = true;
@@ -660,15 +662,34 @@ action("relief", () => {
   $("gain").disabled = false;
   $("gain").value = "3";
   $("cut").value = "50";
+  busyMesh(true);
   landform.showModal();
-  try {
-    model = relief($("mesh"), state.scene, state.layers, unavailable);
-    setDrape(1);
-  } catch {
-    unavailable();
-  }
-});
+  if (state.scene) startMesh();
+}
+function startMesh() {
+  const serial = ++meshRequest;
+  // Present the place name and the close button before the driver compiles
+  // shaders. A slow or closed scene must never reopen another dialog.
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => {
+      if (!landform.open || serial !== meshRequest || !state.scene) return;
+      try {
+        model = relief($("mesh"), state.scene, state.layers, unavailable);
+        setDrape(1);
+        requestAnimationFrame(() => {
+          if (landform.open && serial === meshRequest && !landform.classList.contains("flat"))
+            busyMesh(false);
+        });
+      } catch {
+        unavailable();
+      }
+    }),
+  );
+}
+action("relief", showRelief);
 landform.addEventListener("close", () => {
+  meshRequest++;
+  busyMesh(false);
   model?.dispose();
   model = null;
   const url = new URL(location.href);
@@ -682,3 +703,9 @@ $("cut").oninput = (e) => model?.setSplit(Number(e.target.value) / 100);
 action("turnBack", () => model?.reset());
 action("magnify", () => model?.magnify(1.23));
 action("reduce", () => model?.magnify(1 / 1.23));
+
+localize();
+// Opening a deep link should be immediate, even if the raster is still in flight.
+if (params.get("view") === "3d") showRelief();
+load(state.id);
+document.fonts.ready.then(paint);

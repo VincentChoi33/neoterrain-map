@@ -152,6 +152,11 @@ def check_relief(browser, webgl):
     loc = page.locator
     expect(loc("#landform")).to_be_visible()
     expect(loc("#landformTitle")).to_contain_text("Cheongpyeong")
+    # Opening the dialog and drawing the first GPU frame are separate milestones.
+    page.wait_for_selector(
+        '#landform[open][aria-busy="false"]', state="visible", timeout=30000
+    )
+    expect(loc("#meshProgress")).to_be_hidden()
     if webgl:
         expect(loc("#mesh")).to_be_visible()
         expect(loc("#no3d")).to_be_hidden()
@@ -182,7 +187,16 @@ def check_relief(browser, webgl):
     page.keyboard.press("Escape")
     expect(loc("#landform")).to_be_hidden()
     expect(loc("#title")).to_have_text("Cheongpyeong")
+    expect(loc("#loading")).to_be_hidden()
     page.wait_for_function('!location.search.includes("view=3d")')
+    # If the user closes a deep link before the data arrives, loading
+    # must complete in 2D and leave the dialog closed.
+    page.goto(BASE + "?view=3d&lang=en&scene=paldang", wait_until="domcontentloaded")
+    expect(loc("#landform")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(loc("#loading")).to_be_hidden()
+    expect(loc("#landform")).to_be_hidden()
+    expect(loc("#area")).to_contain_text("144.00")
     assert not issues, issues
     page.close()
     print(

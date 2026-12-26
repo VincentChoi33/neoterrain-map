@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Chassis, Run, DT, SPEC, corners, G, staticLoad, wheelPoints } from "../src/drive/dynamics.mjs";
@@ -189,6 +191,50 @@ test("the six-speed CSV includes paired, unmodified runs and preserves the dampi
   assert.ok(lines.every((q) => q.split(",").length === 10));
   assert.ok(rows[1].firm < rows[1].trail);
   assert.ok(rows[2].firm > rows[2].trail);
-  assert.ok(Math.abs(rows[2].trail - 6.472) < 0.002 && Math.abs(rows[2].firm - 8.279) < 0.002);
-  assert.ok(Math.abs(rows[2].noStripTrail - 2.426) < 0.002);
+  // Independently integrated sampled wheel histories. The reference
+  // uses a separate DOP853 solve over every linear road segment.
+  assert.ok(Math.abs(rows[2].trail - 6.364578) < 0.0005);
+  assert.ok(Math.abs(rows[2].firm - 8.063829) < 0.0005);
+  assert.ok(Math.abs(rows[2].noStripTrail - 2.384577) < 0.0005);
+  assert.ok(Math.abs(rows[2].noStripFirm - 3.289667) < 0.0005);
+});
+
+test("symmetric harmonic heave agrees with the independent frequency response and converges under refinement", () => {
+  const script = fileURLToPath(new URL("../tools/ride-response.mjs", import.meta.url));
+  const lines = execFileSync(process.execPath, [script], { encoding: "utf8" }).trim().split(/\r?\n/);
+  assert.equal(lines.length, 61);
+  const checks = new Map();
+  for (const row of lines.slice(1)) {
+    const [damper, freq, hz, h, exact, measured, error] = row.split(",");
+    assert.equal(Number(h), 0.001);
+    assert.ok(Number(exact) > 0 && Number(measured) > 0);
+    const relative = 100 * Math.abs(Number(measured) / Number(exact) - 1);
+    assert.ok(Math.abs(relative - Number(error)) < 1e-9);
+    const label = damper + "-" + freq;
+    const series = checks.get(label) || {};
+    series[hz] = relative;
+    checks.set(label, series);
+  }
+  assert.equal(checks.size, 20);
+  for (const [label, errors] of checks) {
+    assert.ok(errors[240] < 1.1, label + " at 240 Hz");
+    assert.ok(errors[480] < 0.35 * errors[240], label + " at 480 Hz");
+    assert.ok(errors[960] < 0.35 * errors[480], label + " at 960 Hz");
+  }
+});
+test("displayed suspension length and heave use the completed step at all four corners", () => {
+  const car = new Chassis();
+  for (let i = 1; i <= 360; i++) {
+    const h = 0.04 * Math.sin(i * DT * 13);
+    car.step([h, 0.2 * h, -h, h * 0.5], DT, "trail");
+    const resultant = car.wheels.reduce((sum, w) => sum + w.force, 0);
+    assert.ok(Math.abs(resultant / SPEC.mass - G - car.az) < 1e-10);
+    const equilibrium = SPEC.freeLength - (SPEC.mass * G) / (4 * SPEC.springK);
+    for (let j = 0; j < 4; j++) {
+      const [x, s] = corners[j],
+        wheel = car.wheels[j];
+      const length = car.y + x * car.roll + s * car.pitch - wheel.y;
+      assert.ok(Math.abs(equilibrium - length - wheel.compression) < 1e-10);
+    }
+  }
 });

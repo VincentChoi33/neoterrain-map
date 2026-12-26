@@ -46,52 +46,115 @@ export class Chassis {
     }));
     this.peak = 0;
     this.air = 0;
+    // A position, velocity pair for heave, roll, pitch and each corner.
+    // Reuse scratch space for every stage at 240 Hz.
+    this.state = new Float64Array(14);
+    this.stage = new Float64Array(14);
+    this.rates = Array.from({ length: 4 }, () => new Float64Array(14));
+    this.slope = new Float64Array(4);
+    this.down = new Float64Array(4);
+    this.suspension = new Float64Array(4);
   }
-  step(heights, dt, tuning, accel = 0, lateral = 0) {
-    const m = SPEC,
-      ws = this.wheels;
-    const damp = tunes[tuning];
-    if (!damp || !(dt > 0 && dt <= 1 / 120)) throw RangeError("Invalid damper or step");
+
+  // All seven degrees of freedom must see the same time within a step.
+  // Interpolate the height inputs linearly between wheel samples. This
+  // keeps the road velocity consistent with the two endpoint heights.
+  evaluate(q, out, time, damp, accel, lateral) {
+    const m = SPEC;
+    const loads = this.down,
+      forces = this.suspension;
     for (let j = 0; j < 4; j++) {
-      const [x, s] = corners[j],
-        w = ws[j];
-      const ground = heights[j];
-      const speed = (ground - w.ground) / dt;
-      const deflection = ground + m.tireRadius - w.y;
-      w.load = deflection > 0 ? Math.max(0, m.tireK * deflection + m.tireC * (speed - w.v)) : 0;
-      w.ground = ground;
-      const length = this.y + x * this.roll + s * this.pitch - w.y;
-      const rate = this.vy + x * this.rollRate + s * this.pitchRate - w.v;
-      w.compression = normalLength - length;
-      const hard = Math.max(0, w.compression - m.stopTravel) - Math.max(0, -w.compression - m.stopTravel);
-      w.force = m.springK * (m.freeLength - length) - damp * rate + hard * 152000;
+      const x = corners[j][0],
+        s = corners[j][1],
+        k = 6 + 2 * j;
+      const wheel = q[k],
+        velocity = q[k + 1];
+      const ground = this.wheels[j].ground + this.slope[j] * time;
+      const deflection = ground + m.tireRadius - wheel;
+      loads[j] =
+        deflection > 0 ? Math.max(0, m.tireK * deflection + m.tireC * (this.slope[j] - velocity)) : 0;
+      const length = q[0] + x * q[2] + s * q[4] - wheel;
+      const rate = q[1] + x * q[3] + s * q[5] - velocity;
+      const travel = normalLength - length;
+      const stop = Math.max(0, travel - m.stopTravel) - Math.max(0, -travel - m.stopTravel);
+      forces[j] = m.springK * (m.freeLength - length) - damp * rate + stop * 152000;
     }
-    for (const j of [0, 2]) {
-      const diff = (ws[j].compression - ws[j + 1].compression) * m.rollBar;
-      ws[j].force += diff;
-      ws[j + 1].force -= diff;
+    // Compression difference between the two wheels on each axle.
+    for (let j = 0; j < 4; j += 2) {
+      const k = 6 + 2 * j;
+      const diff = (m.track * q[2] + q[k] - q[k + 2]) * m.rollBar;
+      forces[j] += diff;
+      forces[j + 1] -= diff;
     }
-    let f = -m.mass * G,
+    let heave = -m.mass * G,
       roll = lateral * m.mass * m.cgArm,
       pitch = accel * m.mass * m.cgArm;
     for (let j = 0; j < 4; j++) {
-      const [x, s] = corners[j],
-        w = ws[j];
-      f += w.force;
-      roll += x * w.force;
-      pitch += s * w.force;
-      w.v += dt * ((w.load - w.force) / m.unsprung - G);
-      w.y += dt * w.v;
+      const k = 6 + 2 * j;
+      heave += forces[j];
+      roll += corners[j][0] * forces[j];
+      pitch += corners[j][1] * forces[j];
+      out[k] = q[k + 1];
+      out[k + 1] = (loads[j] - forces[j]) / m.unsprung - G;
+    }
+    out[0] = q[1];
+    out[1] = heave / m.mass;
+    out[2] = q[3];
+    out[3] = roll / m.rollInertia;
+    out[4] = q[5];
+    out[5] = pitch / m.pitchInertia;
+  }
+
+  step(heights, dt, tuning, accel = 0, lateral = 0) {
+    const damp = tunes[tuning];
+    if (!Number.isFinite(damp) || !(dt > 0 && dt <= 1 / 120)) throw RangeError("Invalid damper or step");
+    const q = this.state,
+      tmp = this.stage,
+      ws = this.wheels;
+    q[0] = this.y;
+    q[1] = this.vy;
+    q[2] = this.roll;
+    q[3] = this.rollRate;
+    q[4] = this.pitch;
+    q[5] = this.pitchRate;
+    for (let j = 0; j < 4; j++) {
+      q[6 + 2 * j] = ws[j].y;
+      q[7 + 2 * j] = ws[j].v;
+      this.slope[j] = (heights[j] - ws[j].ground) / dt;
+    }
+    // Classical fourth-order Runge–Kutta. The contact law can change
+    // branch inside a step, so the whole ride has no fourth-order guarantee.
+    const [a, b, c, d] = this.rates;
+    this.evaluate(q, a, 0, damp, accel, lateral);
+    for (let i = 0; i < 14; i++) tmp[i] = q[i] + dt * 0.5 * a[i];
+    this.evaluate(tmp, b, dt * 0.5, damp, accel, lateral);
+    for (let i = 0; i < 14; i++) tmp[i] = q[i] + dt * 0.5 * b[i];
+    this.evaluate(tmp, c, dt * 0.5, damp, accel, lateral);
+    for (let i = 0; i < 14; i++) tmp[i] = q[i] + dt * c[i];
+    this.evaluate(tmp, d, dt, damp, accel, lateral);
+    for (let i = 0; i < 14; i++) q[i] += (dt * (a[i] + 2 * b[i] + 2 * c[i] + d[i])) / 6;
+
+    // Report forces and acceleration at the completed state. No stage
+    // samples contribute to the peak, wheel-seconds or telemetry.
+    this.evaluate(q, a, dt, damp, accel, lateral);
+    this.y = q[0];
+    this.vy = q[1];
+    this.roll = q[2];
+    this.rollRate = q[3];
+    this.pitch = q[4];
+    this.pitchRate = q[5];
+    this.az = a[1];
+    this.peak = Math.max(this.peak, Math.abs(this.az));
+    for (let j = 0; j < 4; j++) {
+      const w = ws[j];
+      w.y = q[6 + 2 * j];
+      w.v = q[7 + 2 * j];
+      w.ground = heights[j];
+      w.load = this.down[j];
+      w.force = this.suspension[j];
+      w.compression = normalLength - (this.y + corners[j][0] * this.roll + corners[j][1] * this.pitch - w.y);
       if (w.load === 0) this.air += dt;
     }
-    this.az = f / m.mass;
-    this.peak = Math.max(this.peak, Math.abs(this.az));
-    this.vy += dt * this.az;
-    this.y += this.vy * dt;
-    this.rollRate += (dt * roll) / m.rollInertia;
-    this.roll += dt * this.rollRate;
-    this.pitchRate += (dt * pitch) / m.pitchInertia;
-    this.pitch += dt * this.pitchRate;
   }
 }
 export function wheelPoints(x, s, yaw) {

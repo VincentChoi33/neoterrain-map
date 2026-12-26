@@ -7,7 +7,7 @@
 [![An orange test vehicle approaches a striped bump on the washboard track. The live instruments show wheel travel, pitch, roll and body acceleration.](docs/ridgeline.jpg)](https://vincentchoi33.github.io/neoterrain-map/?lang=en&course=washboard&bump=1)
 
 1. Choose **Washboard**, then **Speed test** before adding any bumps. Select **16 km/h** to see the suspension in slow motion. Repeat at **24 km/h**.
-2. In the same 8 m window, the firmer damper changes peak vertical acceleration from **6.05 to 5.72 m/s²** at 16 km/h. At 24 km/h it changes the peak from **6.47 to 8.28 m/s²**. The white marks give each run without the added bump.
+2. In the same 8 m window, the firmer damper changes peak vertical acceleration from **5.94 to 5.62 m/s²** at 16 km/h. At 24 km/h it changes the peak from **6.36 to 8.06 m/s²**. The white marks give each run without the added bump.
 3. Switch to **LiDAR**. The roof sensor casts 2,912 rays against the same surface as the wheels. **Telemetry** exports the latest ground sweep as PLY and the two suspension histories as CSV.
 
 [Model, measurements and asset credits](docs/ridgeline.md) · [Run locally](#run-and-test-locally) · [Open the satellite atlas](https://vincentchoi33.github.io/neoterrain-map/atlas.html?lang=en) · [SAM workspace](https://vincentchoi33.github.io/neoterrain-map/workspace.html?lang=en)
@@ -83,6 +83,7 @@ the browser checks. In a second terminal at the repository root, use Node.js
 ```sh
 node --test tests/ride.test.mjs tests/atlas.test.mjs tests/demo.test.cjs
 node tools/ride-comparison.mjs washboard
+node tools/ride-response.mjs
 python3 -m venv .venv
 . .venv/bin/activate
 python -m pip install playwright==1.58.0
@@ -91,7 +92,7 @@ python tests/browser_ride.py
 python tests/browser_atlas.py
 ```
 
-The ride checks cover springs, tyre loads, symmetry, time-step refinement, all three tracks, six replay speeds, exported CSV records and synthetic range samples. The atlas tests check cell locations, a known planar slope, all three
+The ride checks include a comparison with a [closed-form vibration response](docs/ridgeline.md#frequency-response-check), spring behaviour, tyre loads, symmetry, time-step refinement, all three tracks, six replay speeds, exported CSV records and synthetic range samples. The atlas tests check cell locations, a known planar slope, all three
 grid hashes, coverage of every selected cell in the exported rectangles and
 the scale of the 3D mesh. Both checks above block external requests. They exercise English, Korean, touch controls, WebGL 2 and the two fallback renderers.
 The [data guide](docs/data.md) describes the optional source rebuild.

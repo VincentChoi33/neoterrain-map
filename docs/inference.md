@@ -1,6 +1,6 @@
 # Connect a SAM 3.1 server
 
-Use the [SAM workspace](../workspace.html) for server inference. The main terrain explorer uses bundled geospatial data and has no server setting.
+Use the [SAM workspace](../workspace.html) for server inference. The [satellite atlas](../atlas.html) uses bundled geospatial data. [Ridgeline](../index.html) runs a separate synthetic ride simulation. Both work without a server endpoint.
 
 The browser can remember an endpoint from a previous session. A fresh browser starts with no server configured. Check the address before submitting an area. A server you configure receives the selected bounds and grid settings.
 

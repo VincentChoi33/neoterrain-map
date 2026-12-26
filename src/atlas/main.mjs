@@ -119,7 +119,8 @@ function localize() {
   });
   $("language").textContent = t("한국어", "English");
   $("workspace").href = "workspace.html?lang=" + lang;
-  document.title = t("NeoTerrain · Terrain explorer", "NeoTerrain · 지형 탐색");
+  $("returnToDrive").href = "./?lang=" + lang;
+  document.title = t("Ridgeline · Terrain atlas", "Ridgeline · 지형 지도");
   $("sources").innerHTML = t(
     `<h3>What changes when you move the slider?</h3><p>Each pixel represents a 30 m cell. Water and built-up cover are counted first. Other cells above your slope threshold turn orange. Below it, trees and remaining land are shown separately. Select a class to isolate it.</p>
     <h3>Where the numbers come from</h3><p>The satellite view is a display stretch of a 2021 Sentinel-2 annual composite. A majority vote over nine 10 m ESA WorldCover samples sets each cell’s cover. Elevation comes from a separate Mapzen terrain grid. The app estimates the slope angle from neighbouring elevations. Ridges, vegetation and buildings can affect it.</p>

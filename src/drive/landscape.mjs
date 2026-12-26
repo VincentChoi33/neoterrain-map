@@ -13,25 +13,31 @@ const PI = Math.PI,
   V = (x, y, z) => new T.Vector3(x, y, z);
 const asset = (name) => new URL(`../../assets/drive/${name}`, import.meta.url).href;
 
-function texture(name, color = true) {
-  const t = new T.TextureLoader().load(asset(name));
+function texture(manager, name, color = true) {
+  const t = new T.TextureLoader(manager).load(asset(name));
   t.wrapS = t.wrapT = T.RepeatWrapping;
   t.anisotropy = 4;
   if (color) t.colorSpace = T.SRGBColorSpace;
   return t;
 }
-function groundMaterial() {
-  const base = texture("rocky_trail-diff.jpg"),
-    rock = texture("rock_face-diff.jpg");
-  const grass = texture("aerial_grass_rock-diff.jpg");
-  const normal = texture("rocky_trail-nor_gl.jpg", false);
-  const mat = new T.MeshStandardMaterial({
-    map: base,
-    roughness: 1,
-    normalMap: normal,
-    normalScale: new T.Vector2(0.62, 0.62),
-  });
-  mat.envMapIntensity = 0.09;
+function groundMaterial(manager, light) {
+  // The software tier bakes the directional light once per terrain
+  // vertex. It never loads the normal map or applies it per fragment.
+  const base = texture(manager, "rocky_trail-diff.jpg"),
+    rock = texture(manager, "rock_face-diff.jpg");
+  const grass = texture(manager, "aerial_grass_rock-diff.jpg");
+
+  const mat = light
+    ? new T.MeshBasicMaterial({ map: base })
+    : new T.MeshStandardMaterial({
+        map: base,
+        roughness: 1,
+        normalMap: texture(manager, "rocky_trail-nor_gl.jpg", false),
+        normalScale: new T.Vector2(0.62, 0.62),
+      });
+  if (light) {
+    for (const map of [rock, grass, base]) map.anisotropy = 1;
+  } else mat.envMapIntensity = 0.09;
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.rock = { value: rock };
     shader.uniforms.grass = { value: grass };
@@ -52,6 +58,10 @@ function groundMaterial() {
     `,
       );
   };
+  mat.addEventListener("dispose", () => {
+    rock.dispose();
+    grass.dispose();
+  });
   return mat;
 }
 function fieldTile(run, origin, material, light) {
@@ -60,13 +70,15 @@ function fieldTile(run, origin, material, light) {
     attrs = [],
     faces = [],
     xs = [];
-  for (let i = 0; i < 39; i += light ? 3 : 1) xs.push(-3.8 - 0.22 * i - 0.051 * i * i);
+  for (let i = 0; i < 39; i += light ? 5 : 1) xs.push(-3.8 - 0.22 * i - 0.051 * i * i);
   xs.reverse();
-  for (let j = -24; j <= 24; j += light ? 2 : 1) xs.push(j * 0.15);
-  for (let j = 0; j < 39; j += light ? 3 : 1) xs.push(3.8 + 0.22 * j + 0.051 * j * j);
+  for (let j = -24; j <= 24; j += light ? 3 : 1) xs.push(j * 0.15);
+  for (let j = 0; j < 39; j += light ? 5 : 1) xs.push(3.8 + 0.22 * j + 0.051 * j * j);
   const n = xs.length;
-  for (let row = 0; row <= 192; row++) {
-    const s = origin + row / 6,
+  // Drawing resolution is independent of the continuous contact function.
+  const rows = light ? 112 : 192;
+  for (let row = 0; row <= rows; row++) {
+    const s = origin + (32 * row) / rows,
       mid = centre(s);
     for (let col = 0; col < n; col++) {
       const u = xs[col],
@@ -83,7 +95,7 @@ function fieldTile(run, origin, material, light) {
         (1 - 0.4 * wheelLine - 0.2 * Math.exp(-r * r * 2)) *
           (0.94 + 0.065 * Math.sin(s * 0.58 + x * 1.7) + 0.05 * Math.cos(x * 0.96 - s * 0.367)),
       );
-      if (col === n - 1 || row === 192) continue;
+      if (col === n - 1 || row === rows) continue;
       const i = n * row + col;
       faces.push(i, i + 1, i + n, i + n, i + 1, i + n + 1);
     }
@@ -94,11 +106,19 @@ function fieldTile(run, origin, material, light) {
   shape.setAttribute("soil", new T.Float32BufferAttribute(attrs, 3));
   shape.setIndex(faces);
   shape.computeVertexNormals();
+  if (light) {
+    const n = shape.attributes.normal,
+      soil = shape.attributes.soil;
+    for (let i = 0; i < n.count; i++) {
+      const d = Math.max(0, n.getX(i) * 0.56 + n.getY(i) * 0.8 - n.getZ(i) * 0.2);
+      soil.setZ(i, soil.getZ(i) * (0.59 + d * 0.89));
+    }
+  }
   const m = new T.Mesh(shape, material);
   m.receiveShadow = true;
   return m;
 }
-function pineGeometry(detailed) {
+function pineGeometry(detailed, software) {
   const p = [],
     rgb = [],
     rnd = noiseSeed(332);
@@ -109,12 +129,12 @@ function pineGeometry(detailed) {
       rgb.push(branchColor.r * tone, branchColor.g * tone, branchColor.b * tone);
   }
   // Drooping layers of branches with independently varied branch tips.
-  const layers = detailed ? 13 : 8;
+  const layers = detailed ? 13 : software ? 6 : 8;
   for (let k = 0; k < layers; k++) {
     const t = k / layers;
     const rad = (1 - t) * (0.137 + 0.049 * rnd()) + 0.007;
     const y = 0.17 + t * 0.805,
-      m = detailed ? 13 : 7;
+      m = detailed ? 13 : software ? 5 : 7;
     for (let j = 0; j < m; j++) {
       const angle = 2 * PI * (j / m + 0.11 * k);
       const len = rad * (0.76 + 0.34 * rnd());
@@ -270,20 +290,22 @@ function forestTile(run, origin, resources, light) {
   return group;
 }
 
-export function landscape(scene, run, light = false) {
+export function landscape(scene, run, light = false, invalidate = () => {}) {
   const group = new T.Group();
   scene.add(group);
-  const terrainMat = groundMaterial();
+  const manager = new T.LoadingManager();
+  manager.onProgress = invalidate;
+  const terrainMat = groundMaterial(manager, light);
 
   const resources = {
-    trees: pineGeometry(!light),
-    smallTrees: pineGeometry(false),
+    trees: pineGeometry(!light, light),
+    smallTrees: pineGeometry(false, light),
     foliage: new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide, flatShading: true }),
     bark: new T.MeshLambertMaterial(),
     cylinder: new T.CylinderGeometry(0.25, 0.55, 1, 6),
     rock: rockGeometry(light),
     rockMat: new T.MeshStandardMaterial({
-      map: texture("rock_face-diff.jpg"),
+      map: texture(manager, "rock_face-diff.jpg"),
       roughness: 0.9,
       flatShading: true,
       color: new T.Color(2.6, 3.8, 4.6),
@@ -303,13 +325,13 @@ export function landscape(scene, run, light = false) {
     chunks.delete(i);
   }
   const skyMat = new T.MeshBasicMaterial({ side: T.BackSide, fog: false, depthWrite: false });
-  const sky = new T.Mesh(new T.SphereGeometry(635, 80, 40), skyMat);
+  const sky = new T.Mesh(new T.SphereGeometry(635, light ? 32 : 80, light ? 16 : 40), skyMat);
   sky.rotation.y = -0.46;
   sky.visible = false;
-  sky.renderOrder = -10;
+  sky.renderOrder = light ? 10 : -10;
   group.add(sky);
   let stopped = false;
-  const env = new RGBELoader().load(asset("alps_field_1k.hdr"), (hdr) => {
+  const env = new RGBELoader(manager).load(asset("alps_field_1k.hdr"), (hdr) => {
     if (stopped) {
       hdr.dispose();
       return;
@@ -354,6 +376,7 @@ export function landscape(scene, run, light = false) {
       skyMat.dispose();
       sky.geometry.dispose();
 
+      resources.rockMat.map.dispose();
       for (const v of Object.values(resources)) v.dispose();
       terrainMat.map?.dispose();
       terrainMat.normalMap?.dispose();

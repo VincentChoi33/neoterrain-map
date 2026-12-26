@@ -86,6 +86,22 @@ def exercise(browser, width, height, lang, touch, gl):
         tap("#close")
         if gl:
             tap("[data-mode=side]")
+            if not touch:
+                # Pause must stop redundant scene draws without freezing
+                # camera gestures. The selected station must stay constant.
+                page.wait_for_load_state("networkidle")
+                canvas = loc("#world canvas")
+                before = canvas.screenshot()
+                station = loc("#metres").inner_text()
+                page.mouse.move(width * 0.51, height * 0.49)
+                page.mouse.down()
+                page.mouse.move(width * 0.69, height * 0.48, steps=6)
+                page.mouse.up()
+                page.evaluate(
+                    "new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(ok)))"
+                )
+                expect(loc("#metres")).to_have_text(station)
+                assert canvas.screenshot() != before
             tap("[data-mode=rig]")
             expect(loc("[data-mode=rig]")).to_have_attribute("aria-pressed", "true")
             tap("[data-mode=scan]")
@@ -157,6 +173,12 @@ def exercise(browser, width, height, lang, touch, gl):
                 expect(loc("[data-mode=rig]")).to_have_attribute("aria-pressed", "true")
                 tap("[data-mode=scan]")
                 expect(loc("#scanStatus")).to_be_visible(timeout=30000)
+        if gl and not touch:
+            page.set_viewport_size({"width": 390, "height": 844})
+            page.wait_for_function("""()=>{
+              const c=document.querySelector("#world canvas");
+              return c.clientWidth===390 && c.width>=390 && Math.abs(c.width/c.height-c.clientWidth/c.clientHeight)<.005;
+            }""")
         assert not issues, issues
         print(
             "PASS",

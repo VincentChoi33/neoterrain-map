@@ -2,13 +2,26 @@
   const DEFAULT_CENTER = [37.6865, 127.408];
   const METERS_PER_LAT = 111320;
   const SAM_API_STORAGE = "neoterrain_sam_api";
-  const DEFAULT_SAM_API_URL = "https://arg-founder-production-attended.trycloudflare.com/sam/roi";
+  const DEMO_SOURCE = "synthetic_demo";
   const MAX_SAM_GRID_N = 500;
   const TARGET_CELL_M = 10;
   const ESRI_IMAGERY =
     "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}";
   const ESRI_ATTRIBUTION =
     "Tiles &copy; Esri, Maxar, Earthstar Geographics, and the GIS User Community";
+
+  function samEndpoint(input) {
+    const value = (input || "").trim();
+    if (!value) return "";
+    try {
+      const url = new URL(value);
+      // An older build offered this temporary address as a default.
+      if (url.hostname === "arg-founder-production-attended.trycloudflare.com") return "";
+      return ["http:", "https:"].includes(url.protocol) ? value : "";
+    } catch {
+      return "";
+    }
+  }
 
   const state = {
     mode: "inspect",
@@ -17,7 +30,7 @@
     selectedFeatureId: null,
     opacity: 0.62,
     useReasonColors: true,
-    samApiUrl: localStorage.getItem(SAM_API_STORAGE) || DEFAULT_SAM_API_URL,
+    samApiUrl: samEndpoint(localStorage.getItem(SAM_API_STORAGE)),
     samStatus: "idle",
     analysisBusy: false,
     lastSamGrid: null
@@ -263,7 +276,7 @@
       reason,
       reasonLabel: reasonLabel(reason),
       confidence,
-      source: extra.source || ["satellite_segmentation", "dem_inference"],
+      source: extra.source || [DEMO_SOURCE],
       geometry,
       properties: extra.properties || {}
     };
@@ -331,7 +344,6 @@
         8
       );
       features.push(featureMeta(`ng-${id++}`, "structure", "blocked", 0.7 + hash(seed + 250 + i) * 0.21, poly, {
-        source: ["satellite_segmentation"],
         properties: { note: "건물/인공 구조물 후보" }
       }));
     }
@@ -347,17 +359,17 @@
         0.28
       );
       features.push(featureMeta(`ng-${id++}`, "shadow_unknown", "uncertain", 0.42 + hash(seed + 350 + i) * 0.18, poly, {
-        source: ["satellite_shadow"],
         properties: { note: "그림자/구름/판독 불확실 영역" }
       }));
     }
 
+    state.lastSamGrid = null;
     state.features = features;
     state.selectedFeatureId = features[0]?.id || null;
     renderMasks();
     updateUi();
     if (features[0]) showFeatureDetail(features[0]);
-    toast("no-go 마스크 분석을 생성했습니다.");
+    toast("합성 데모입니다. 수치와 도형은 예시입니다.");
   }
 
   function aoiMetrics(bounds) {
@@ -597,7 +609,7 @@
       toast("먼저 AOI를 지정하세요.");
       return;
     }
-    const apiUrl = (el.samApiUrl.value || "").trim();
+    const apiUrl = samEndpoint(el.samApiUrl.value);
     if (!apiUrl) {
       setSamStatus("failed", "서버 없음");
       toast("SAM 서버 주소를 입력하세요.");
@@ -642,7 +654,7 @@
   }
 
   async function checkSamApi() {
-    const apiUrl = (el.samApiUrl.value || "").trim();
+    const apiUrl = samEndpoint(el.samApiUrl.value);
     if (!apiUrl) {
       toast("SAM 서버 주소를 입력하세요.");
       return;
@@ -671,7 +683,10 @@
       metadata: {
         generatedAt: new Date().toISOString(),
         aoi: state.aoi,
-        note: "No-go/uncertain terrain layer. Routing and vehicle passability are intentionally excluded."
+        source: state.features[0]?.source[0],
+        note: state.features[0]?.source.includes(DEMO_SOURCE)
+          ? "Synthetic demo. All polygons, slopes and confidence values are illustrative."
+          : "No-go/uncertain terrain layer. Routing and vehicle passability are intentionally excluded."
       },
       features: state.features.map(feature => ({
         type: "Feature",
@@ -719,11 +734,15 @@
         opacity: feature.id === state.selectedFeatureId ? 0.95 : 0.75,
         fillColor: color,
         fillOpacity: state.opacity,
+        bubblingMouseEvents: false,
         interactive: true
       }).addTo(maskLayer);
-      layer.on("click", () => {
+      layer.on("click", event => {
+        // Leaflet bubbling and the document's dismiss handler are independent.
+        event.originalEvent?.stopPropagation();
         state.selectedFeatureId = feature.id;
         showFeatureDetail(feature);
+        setOpenMenu("detailMenu");
         renderMasks();
       });
       if ((visible.length <= 40 && feature.confidence >= 0.78) || feature.id === state.selectedFeatureId) {
@@ -741,13 +760,14 @@
 
   function showFeatureDetail(feature) {
     const props = feature.properties || {};
+    const demo = feature.source.includes(DEMO_SOURCE);
     el.featureDetail.innerHTML = `
       <h3>${feature.severity === "blocked" ? "못 가는 영역" : "불확실 영역"}</h3>
       <dl>
         <dt>근거</dt><dd>${feature.reasonLabel}</dd>
-        <dt>신뢰도</dt><dd>${Math.round(feature.confidence * 100)}%</dd>
-        <dt>출처</dt><dd>${feature.source.join(", ")}</dd>
-        ${props.slopeDeg ? `<dt>추정 경사</dt><dd>${props.slopeDeg}도</dd>` : ""}
+        <dt>${demo ? "예시 점수" : "신뢰도"}</dt><dd>${Math.round(feature.confidence * 100)}%</dd>
+        <dt>출처</dt><dd>${demo ? "합성 데모" : feature.source.join(", ")}</dd>
+        ${props.slopeDeg ? `<dt>${demo ? "예시 경사" : "추정 경사"}</dt><dd>${props.slopeDeg}도</dd>` : ""}
         ${props.note ? `<dt>메모</dt><dd>${props.note}</dd>` : ""}
       </dl>
     `;
@@ -756,7 +776,10 @@
   function updateUi() {
     const bounds = aoiBounds();
     el.aoiStatus.textContent = bounds ? "지정됨" : "미지정";
-    if (!state.analysisBusy) el.analysisStatus.textContent = state.features.length ? "완료" : "대기";
+    if (!state.analysisBusy) {
+      el.analysisStatus.textContent = state.features[0]?.source.includes(DEMO_SOURCE)
+        ? "합성 데모" : state.features.length ? "완료" : "대기";
+    }
     el.featureCount.textContent = `${state.features.length}개`;
     el.exportGeoJsonBtn.disabled = state.features.length === 0;
     el.exportJsonBtn.disabled = state.features.length === 0;
@@ -867,7 +890,12 @@
   el.runAnalysisBtn.addEventListener("click", runSamAnalysis);
   el.demoAnalysisBtn.addEventListener("click", generateAnalysis);
   el.saveSamApiBtn.addEventListener("click", () => {
-    state.samApiUrl = (el.samApiUrl.value || "").trim();
+    const url = samEndpoint(el.samApiUrl.value);
+    if (el.samApiUrl.value.trim() && !url) {
+      toast("직접 관리하는 HTTP 또는 HTTPS 서버 주소를 입력하세요.");
+      return;
+    }
+    state.samApiUrl = url;
     localStorage.setItem(SAM_API_STORAGE, state.samApiUrl);
     setSamStatus("saved");
     toast("SAM 서버 주소를 저장했습니다.");

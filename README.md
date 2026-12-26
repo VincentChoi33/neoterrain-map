@@ -1,75 +1,95 @@
-# NeoTerrainMap
+# NeoTerrain
 
-[Open the map](https://vincentchoi33.github.io/neoterrain-map/) · [Map logic](src/app.js) · [Segmentation server](server/sam_roi_server.py)
+[Explore Paldang Lake](https://vincentchoi33.github.io/neoterrain-map/?lang=en) · [Open 3D relief](https://vincentchoi33.github.io/neoterrain-map/?lang=en&view=3d) · [한국어](https://vincentchoi33.github.io/neoterrain-map/?lang=ko) · [Data and methods](docs/data.md)
 
-NeoTerrainMap turns satellite imagery into polygons that flag potential obstacles and uncertain terrain. Select an area, inspect the reason and confidence for each polygon, then export the layer for use in another mapping or routing system.
+**How much of the landscape changes category when the slope threshold moves?**
+At Paldang Lake, raising it from 18° to 30° changes the area marked as steep
+from **62.73 to 8.38 km²**. The water and built-up areas stay fixed.
+
+[![The satellite composite and the classified slope and land cover map of Paldang Lake, with an elevation section across the river.](docs/terrain-explorer.jpg)](https://vincentchoi33.github.io/neoterrain-map/?lang=en)
 
 ## Try the demo
 
-[Start in English](https://vincentchoi33.github.io/neoterrain-map/?lang=en) · [한국어](https://vincentchoi33.github.io/neoterrain-map/?lang=ko)
+1. Drag the divider to compare satellite imagery with the classification.
+   Move the orange slider, then select a class in **Area breakdown** to isolate it.
+2. Choose **Draw section** and pick two points. Move along the elevation graph to
+   locate each sample on the map. Try the same comparison in
+   [Cheongpyeong](https://vincentchoi33.github.io/neoterrain-map/?lang=en&scene=cheongpyeong)
+   or [Jamsil](https://vincentchoi33.github.io/neoterrain-map/?lang=en&scene=jamsil).
+3. Choose **Select area** and drag a rectangle or pick opposite corners.
+   **Export** saves the selected cells as GeoJSON or a JSON summary.
+   The CSV always contains the complete A–B section.
+4. Open **3D** to orbit the same elevations. Use **Height** to switch from
+   the default 3× relief to true scale. The multiplier only affects the display.
 
-Choose **Try demo** to see synthetic masks immediately around the map center.
-It needs no server or location input. **Run SAM** is a separate action for a
-server you configure. The language switch keeps the current area, selected
-shape, display settings and geometry. An explicit link takes priority over
-your saved preference, followed by Korean for Korean browsers and English elsewhere.
+[![A rotatable height mesh with the satellite image on one side and land cover and slope on the other.](docs/terrain-relief.jpg)](https://vincentchoi33.github.io/neoterrain-map/?lang=en&view=3d)
 
-1. To try another area, click the map to select a square area of interest (AOI). The first menu also lets you draw a rectangle or use the visible map bounds.
-2. Open **Results** (결과) and choose **Demo masks** (데모 마스크).
-3. Click a polygon to open **Details** (판독 정보). The polygon count should stay the same. Use the second menu to filter the layer, change the colors or adjust opacity.
-4. Return to **Results** and download **GeoJSON** for a GIS application or **JSON** for the selected area, the feature list and the GeoJSON collection.
+Both screenshots use data from the ESA WorldCover project and Mapzen.
+© ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium.
+SRTM and GMTED2010 data courtesy of the U.S. Geological Survey.
+See [credits, modifications and licenses](docs/data.md).
 
-Each demo feature carries `source: ["synthetic_demo"]` in both downloads. Shapes, slopes and confidence scores are examples generated in the browser. A click outside the polygons starts a new selection and clears the previous result. For model results, [connect a SAM 3.1 server](docs/inference.md).
+## How the result is made
 
-## Reading model results
+I aligned the optical, land cover and elevation sources on three 12 × 12 km
+windows, then wrote the [browser calculations](src/atlas/terrain.mjs),
+[linked section and map](src/atlas/draw.mjs) and [WebGL terrain renderer](src/atlas/relief.mjs).
+The 2D view, the section and all exports also work without WebGL.
 
-The browser groups neighboring grid cells by severity and reason, then converts each group into polygons. The first matching rule wins.
+Each window has 160,000 cells at approximately 30 m spacing. The browser
+computes the elevation gradient and applies the slope threshold. ESA WorldCover
+supplies the underlying land cover classes. The app preserves each cell's
+original class in the inspector. No model server, account or third-party tile
+request is required for the three included sites.
 
-| Image evidence | Severity | Reason in the export |
-| --- | --- | --- |
-| Water or stream | Blocked | `water` |
-| Building or built area | Blocked | `structure` |
-| Trees or forest | Uncertain | `dense_vegetation` |
-| At least 75% of the cell is unclassified | Uncertain | `shadow_unknown` |
+| Scene at 18° | Water cells | Built-up cells | Steep cells after the first two classes |
+| --- | ---: | ---: | ---: |
+| Paldang Lake | 18,425 | 5,559 | 69,699 |
+| Cheongpyeong | 9,821 | 5,471 | 87,736 |
+| Jamsil | 14,149 | 99,718 | 6,060 |
 
-An unmarked area has no matching rule. It may still contain hazards. The map does not calculate routes, vehicle clearance or travel times.
+These are counts in the supplied grids. They do not measure model accuracy
+or establish where a vehicle can drive. Vegetation, buildings and the
+different acquisition dates affect interpretation.
 
-## Run the map locally
+## Run and test locally
 
-From the repository root, start a static server with Python 3.
+Serve the repository root with Python 3. No frontend installation is required.
 
 ```sh
 python3 -m http.server 8140 --bind 127.0.0.1
 ```
 
-Open [the local map](http://127.0.0.1:8140/). Leaflet and the Esri World Imagery basemap require internet access.
-
-## Check the demo offline
-
-With Node.js 22 or newer, run the following from the repository root.
+Open [the explorer](http://127.0.0.1:8140/) and leave the server running for
+the browser checks. In a second terminal at the repository root, use Node.js
+22+ and an isolated Python environment.
 
 ```sh
-node --test tests/demo.test.cjs
-```
-
-Seven checks cover selection, downloads, saved server settings, a simulated server response and switching languages with an active layer. They require no package install, imagery or model. Use the browser steps above to check real Leaflet interactions.
-
-### Optional Chromium check
-
-With the local server running, use another terminal in the repository.
-The test opens a fresh browser context for each width, permits only the app
-and the pinned Leaflet resources, and checks both downloads and languages.
-
-```sh
+node --test tests/atlas.test.mjs tests/demo.test.cjs
 python3 -m venv .venv
 . .venv/bin/activate
-python -m pip install playwright
+python -m pip install playwright==1.58.0
 python -m playwright install chromium --only-shell
-python tests/browser_demo.py
+python tests/browser_atlas.py
 ```
 
-## Scope and imagery
+The numerical tests check cell locations, a known planar slope, all three
+grid hashes, coverage of every selected cell in the exported rectangles and
+the scale of the 3D mesh. The browser test blocks external requests. It
+exercises both languages, four viewport sizes and the 3D and fallback paths.
+The [data guide](docs/data.md) describes the optional source rebuild.
 
-Planned extensions include slope and drainage estimates from elevation data, GeoTIFF, COG and PMTiles exports, and support for user-supplied orthophotos.
+## Original SAM workspace
 
-The basemap uses Esri World Imagery. Review the imagery provider's terms before storing, processing or redistributing imagery, especially for commercial use or large-scale model inference.
+[Open the map workspace](https://vincentchoi33.github.io/neoterrain-map/workspace.html?lang=en) · [한국어](https://vincentchoi33.github.io/neoterrain-map/workspace.html?lang=ko) · [Server setup](docs/inference.md)
+
+The separate [Leaflet client](src/app.js) still accepts a drawn region and
+connects to a [SAM server](server/sam_roi_server.py) that you configure.
+Only **Run SAM** submits an analysis request. **Try demo** here generates
+synthetic polygons for testing the interface. They carry the `synthetic_demo`
+source in both exports. They are unrelated to the measured explorer grids.
+
+For the workspace browser check, run `python tests/browser_demo.py` with the
+same local server. This check additionally loads pinned Leaflet files from
+the CDN. The normal workspace uses Esri World Imagery for display. Check
+provider terms before processing or redistributing imagery.

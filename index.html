@@ -1,143 +1,286 @@
 <!doctype html>
-<html lang="ko">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>NeoTerrainMap</title>
-  <link rel="icon" href="assets/favicon.ico" sizes="any" />
-  <link rel="apple-touch-icon" href="assets/favicon-192.png" />
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
-    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous" />
-  <link rel="stylesheet" href="src/styles.css" />
-</head>
-<body>
-  <div id="map" aria-label="NeoTerrainMap 지도" data-aria-en="Terrain map"></div>
-
-  <header class="topbar" aria-label="분석 제어" data-aria-en="Analysis controls">
-    <div class="brand">
-      <img src="assets/neospectra-logo.png" alt="NeoSpectra" />
-      <div>
-        <h1>NeoTerrainMap</h1>
-        <p data-en="Terrain masks from imagery">위성영상 기반 no-go 마스크 레이어</p>
-      </div>
-      <button id="languageToggle" type="button" aria-label="Switch to English">EN</button>
-    </div>
-
-    <nav class="menu-strip" aria-label="NeoTerrainMap 메뉴" data-aria-en="Map tools">
-      <div class="menu-item">
-        <button class="menu-trigger" type="button" data-menu="aoiMenu">
-          <span data-en="Area">관심영역</span>
-          <span id="aoiStatus" class="status">미지정</span>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta
+      name="description"
+      content="Compare Sentinel imagery, land cover and terrain slope around Seoul. Draw a section and export measured cells."
+    />
+    <meta name="theme-color" content="#f8f9f5" />
+    <title>NeoTerrain · Terrain explorer</title>
+    <link rel="icon" href="assets/favicon.ico" />
+    <link rel="preload" as="font" type="font/woff2" href="assets/explorer/manrope.woff2" crossorigin />
+    <link rel="stylesheet" href="src/atlas/styles.css" />
+  </head>
+  <body>
+    <header class="mast">
+      <h1 class="wordmark"><i data-icon="layers"></i>NeoTerrain</h1>
+      <div class="tools">
+        <button id="learn" class="link" data-tip="Data &amp; method" data-tip-ko="데이터와 방법">
+          <i data-icon="info"></i><span class="wide" data-ko="데이터와 방법">Data &amp; method</span>
         </button>
-        <section id="aoiMenu" class="menu-panel">
-          <div class="section-title">
-            <span data-en="Area">관심영역</span>
-            <span class="status">AOI</span>
+        <button id="language" class="quiet">한국어</button>
+        <button id="export" class="primary">
+          <i data-icon="download"></i><span data-ko="내보내기">Export</span>
+        </button>
+      </div>
+    </header>
+    <main>
+      <section class="site">
+        <p class="overline" data-ko="분석 지역">Study area</p>
+        <button id="changeSite" aria-haspopup="dialog">
+          <img id="thumb" src="assets/scenes/paldang-sm.jpg" alt="" width="57" height="57" />
+          <span class="site-text"
+            ><strong id="title">Paldang Lake</strong><small id="location">Gyeonggi, South Korea</small></span
+          >
+          <i data-icon="chevron-down"></i>
+        </button>
+        <div class="site-meta">
+          <span id="extent">12 × 12 km</span><span data-ko="30 m 격자">30 m grid</span
+          ><span data-ko="2021 토지피복">2021 cover</span>
+        </div>
+      </section>
+      <section class="analysis">
+        <div class="slope">
+          <div class="line">
+            <label for="threshold" data-ko="경사 기준">Slope threshold</label
+            ><output id="degrees" for="threshold">18°</output>
           </div>
-          <div class="control-grid">
-            <button id="drawAoiBtn" type="button">AOI 지정</button>
-            <button id="screenAoiBtn" type="button" data-en="Use map view">현재 화면</button>
+          <input type="range" min="5" max="40" value="18" step="1" id="threshold" />
+          <div class="ends"><span>5°</span><span>40°</span></div>
+          <p
+            class="muted"
+            data-ko="기준보다 가파른 지형을 주황색으로 표시합니다. 수면과 시가지는 따로 분류합니다."
+          >
+            Orange marks ground steeper than the threshold. Water and built areas stay separate.
+          </p>
+        </div>
+        <section class="totals">
+          <div class="line">
+            <h2 id="areaTitle" data-ko="지역 구성">Area breakdown</h2>
+            <span id="area" class="mono"></span>
           </div>
-          <label for="aoiSize" data-en="Default area size">기본 AOI 크기</label>
-          <select id="aoiSize">
-            <option value="1">1km x 1km</option>
-            <option value="2" selected>2km x 2km</option>
-            <option value="3">3km x 3km</option>
-            <option value="5">5km x 5km</option>
+          <div class="composition" id="bar" aria-hidden="true"></div>
+          <div id="classes"></div>
+          <div class="line subtools">
+            <button id="select" class="quiet">
+              <i data-icon="square-dashed"></i><span data-ko="범위 선택">Select area</span>
+            </button>
+            <button id="clear" class="link" hidden data-ko="전체 지역">Full extent</button>
+          </div>
+        </section>
+        <section class="sample">
+          <div class="line">
+            <h2 data-ko="지점 정보">Point inspector</h2>
+            <i data-icon="crosshair"></i>
+          </div>
+          <div id="sampleInfo"></div>
+        </section>
+        <footer>
+          <span data-ko="지형 탐색용 · 주행 가능성 판정 불가"
+            >For exploration only. No clearance assessment.</span
+          >
+          <a id="workspace" href="workspace.html"
+            ><span data-ko="SAM 분석 도구 열기">Open SAM workspace</span><i data-icon="arrow-up-right"></i
+          ></a>
+        </footer>
+      </section>
+      <section
+        class="map"
+        id="map"
+        aria-label="Interactive terrain"
+        data-tip="Interactive terrain"
+        data-tip-ko="지형 지도"
+      >
+        <canvas id="raster" tabindex="0" aria-describedby="instructions"></canvas>
+        <div
+          class="view-switch segmented"
+          role="group"
+          aria-label="Display"
+          data-tip="Display"
+          data-tip-ko="표시 방식"
+        >
+          <button data-view="photo" data-ko="위성">Satellite</button>
+          <button data-view="split" aria-pressed="true" data-ko="비교">Compare</button>
+          <button data-view="mask" data-ko="분석">Analysis</button>
+        </div>
+        <div class="nav">
+          <button id="relief" aria-haspopup="dialog" data-tip="3D terrain" data-tip-ko="3D 지형">3D</button>
+          <button id="plus" data-tip="Zoom in" data-tip-ko="확대"><i data-icon="plus"></i></button>
+          <button id="minus" data-tip="Zoom out" data-tip-ko="축소"><i data-icon="minus"></i></button>
+          <button id="home" data-tip="Reset view" data-tip-ko="시점 초기화">
+            <i data-icon="locate-fixed"></i>
+          </button>
+        </div>
+        <div
+          id="divider"
+          role="slider"
+          tabindex="0"
+          aria-valuemin="3"
+          aria-valuemax="97"
+          aria-valuenow="46"
+          data-tip="Reveal satellite imagery"
+          data-tip-ko="위성 영상 비교선 이동"
+        >
+          <span><i data-icon="move-horizontal"></i></span>
+        </div>
+        <div class="scale"><b id="scale"></b><span id="distance"></span></div>
+        <div class="north"><i data-icon="arrow-up-right"></i>N</div>
+        <div class="mode-msg" id="message" role="status"></div>
+        <div id="point" hidden></div>
+        <div class="credits"><button id="credits">© ESA WorldCover 2021 · Mapzen / USGS</button></div>
+        <div id="loading" role="status">
+          <span data-ko="지형을 불러오는 중">Loading terrain</span
+          ><button id="retry" hidden data-ko="다시 시도">Retry</button>
+        </div>
+      </section>
+      <section class="section-trace">
+        <div class="line trace-title">
+          <div>
+            <h2 data-ko="고도 단면">Elevation profile</h2>
+            <span id="length" class="mono"></span>
+          </div>
+          <div class="trace-controls">
+            <button id="draw" class="quiet">
+              <i data-icon="route"></i><span data-ko="단면 그리기">Draw section</span>
+            </button>
+            <button id="reset" data-tip="Reset section" data-tip-ko="단면 초기화">
+              <i data-icon="rotate-ccw"></i>
+            </button>
+          </div>
+        </div>
+        <canvas
+          id="graph"
+          role="slider"
+          tabindex="0"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          aria-valuenow="50"
+          data-tip="Inspect elevation along A to B"
+          data-tip-ko="A에서 B까지 고도 확인"
+        ></canvas>
+        <div class="trace-caption">
+          <span id="instructions" data-ko="지도에서 지점을 선택하거나 단면 위를 움직이세요."
+            >Pick a point on the map or move along the profile.</span
+          ><strong id="traceInfo" class="mono"></strong>
+        </div>
+      </section>
+    </main>
+    <dialog id="places">
+      <header>
+        <h2 data-ko="지역 선택">Choose a landscape</h2>
+        <button data-close data-tip="Close" data-tip-ko="닫기"><i data-icon="x"></i></button>
+      </header>
+      <div id="locations"></div>
+    </dialog>
+    <dialog id="method">
+      <header>
+        <h2 data-ko="데이터와 방법">Data &amp; method</h2>
+        <button data-close data-tip="Close" data-tip-ko="닫기"><i data-icon="x"></i></button>
+      </header>
+      <div id="sources"></div>
+      <p class="rights" lang="en">
+        © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA
+        WorldCover consortium. <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Elevation
+        via Mapzen Terrain Tiles. SRTM and GMTED2010 data courtesy of the U.S. Geological Survey.
+      </p>
+      <p class="links">
+        <a href="https://esa-worldcover.org/en/data-access">ESA WorldCover</a> ·
+        <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Mapzen</a> ·
+        <a href="https://github.com/VincentChoi33/neoterrain-map">GitHub</a>
+      </p>
+    </dialog>
+    <dialog id="landform">
+      <header>
+        <h2 id="landformTitle"></h2>
+        <button data-close data-tip="Close" data-tip-ko="닫기"><i data-icon="x"></i></button>
+      </header>
+      <div class="sculpt">
+        <canvas
+          id="mesh"
+          tabindex="0"
+          role="img"
+          data-tip="3D terrain. Drag or use arrow keys to rotate."
+          data-tip-ko="3차원 지형. 드래그하거나 방향키로 회전하세요."
+        ></canvas>
+        <div class="segmented" id="drape">
+          <button data-layer="0" data-ko="위성">Satellite</button>
+          <button data-layer="1" data-ko="비교" aria-pressed="true">Compare</button>
+          <button data-layer="2" data-ko="분석">Analysis</button>
+        </div>
+        <div class="nav">
+          <button id="magnify" data-tip="Zoom in" data-tip-ko="확대"><i data-icon="plus"></i></button>
+          <button id="reduce" data-tip="Zoom out" data-tip-ko="축소"><i data-icon="minus"></i></button>
+          <button id="turnBack" data-tip="Reset view" data-tip-ko="시점 초기화">
+            <i data-icon="rotate-ccw"></i>
+          </button>
+        </div>
+        <div id="split3">
+          <input
+            type="range"
+            id="cut"
+            min="3"
+            max="97"
+            value="50"
+            data-tip="Reveal satellite imagery"
+            data-tip-ko="위성 영상 비교선 이동"
+          />
+        </div>
+        <p id="no3d" hidden data-ko="WebGL 2가 필요합니다. 평면 지도와 단면은 그대로 사용할 수 있습니다.">
+          3D needs WebGL 2. You can still use the map and elevation profile.
+        </p>
+      </div>
+      <div class="line relief-controls">
+        <span data-ko="드래그로 회전 · 높이 배율은 화면에만 적용됩니다."
+          >Drag to orbit. Height scaling only affects the view.</span
+        >
+        <label
+          ><span data-ko="높이">Height</span>
+          <select id="gain">
+            <option value="1">1×</option>
+            <option value="3" selected>3×</option>
+            <option value="5">5×</option>
           </select>
-        </section>
+        </label>
       </div>
-
-      <div class="menu-item">
-        <button class="menu-trigger" type="button" data-menu="layerMenu">
-          <span data-en="Layers">레이어</span>
-          <span id="analysisStatus" class="status">대기</span>
+      <p class="rights" lang="en">
+        © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA
+        WorldCover consortium. Elevation via Mapzen / USGS.
+      </p>
+    </dialog>
+    <dialog id="downloads">
+      <header>
+        <h2 data-ko="분석 결과 내보내기">Export analysis</h2>
+        <button data-close data-tip="Close" data-tip-ko="닫기"><i data-icon="x"></i></button>
+      </header>
+      <p id="exportDetails"></p>
+      <div class="options">
+        <button data-format="geojson">
+          <i data-icon="layers"></i
+          ><span
+            ><strong data-ko="영역별 마스크">Classified areas</strong
+            ><small data-ko="격자를 합친 사각형 · WGS84">Merged grid rectangles · WGS84</small></span
+          ><b>GeoJSON</b>
         </button>
-        <section id="layerMenu" class="menu-panel">
-          <div class="section-title">
-            <span data-en="Layers">레이어</span>
-            <span class="status" data-en="Visibility">표시</span>
-          </div>
-          <label class="switch">
-            <input id="noGoToggle" type="checkbox" checked />
-            <span data-en="Potential obstacles">못 가는 영역</span>
-          </label>
-          <label class="switch">
-            <input id="uncertainToggle" type="checkbox" checked />
-            <span data-en="Uncertain areas">불확실 영역</span>
-          </label>
-          <label class="switch">
-            <input id="reasonToggle" type="checkbox" checked />
-            <span data-en="Color by reason">근거별 색상</span>
-          </label>
-          <label for="opacityRange"><span data-en="Mask opacity">마스크 투명도</span> <span id="opacityValue">62%</span></label>
-          <input id="opacityRange" type="range" min="25" max="90" value="62" />
-        </section>
-      </div>
-
-      <div class="menu-item">
-        <button class="menu-trigger" type="button" data-menu="samMenu">
-          <span>SAM3.1</span>
-          <span id="samStatus" class="status">미연결</span>
+        <button data-format="csv">
+          <i data-icon="route"></i
+          ><span
+            ><strong data-ko="A–B 단면">A–B section</strong
+            ><small data-ko="거리, 경사, 고도, 토지피복">Distance, slope, height and cover</small></span
+          ><b>CSV</b>
         </button>
-        <section id="samMenu" class="menu-panel wide">
-          <div class="section-title">
-            <span>SAM3.1</span>
-            <span class="status" data-en="Server">서버</span>
-          </div>
-          <label for="samApiUrl">SAM API</label>
-          <input id="samApiUrl" type="url" spellcheck="false" />
-          <div class="control-grid">
-            <button id="saveSamApiBtn" type="button" data-en="Save server">서버 저장</button>
-            <button id="checkSamApiBtn" type="button" data-en="Check connection">연결 확인</button>
-          </div>
-          <p class="note" data-en="Use a server you control. Running SAM sends it the selected area.">직접 관리하는 서버 주소를 입력하세요. 분석을 실행하면 선택 영역이 이 서버로 전송됩니다.</p>
-        </section>
-      </div>
-
-      <div class="menu-item">
-        <button class="menu-trigger" type="button" data-menu="analysisMenu">
-          <span data-en="Results">결과</span>
-          <span class="status" data-en="Export">내보내기</span>
+        <button data-format="json">
+          <i data-icon="file-down"></i
+          ><span
+            ><strong data-ko="분석 요약">Summary</strong
+            ><small data-ko="범위, 기준값, 출처와 통계">Bounds, settings, credits and counts</small></span
+          ><b>JSON</b>
         </button>
-        <section id="analysisMenu" class="menu-panel">
-          <div class="section-title">
-            <span data-en="Results">결과</span>
-            <span class="status" data-en="Export">내보내기</span>
-          </div>
-          <div class="control-grid">
-            <button id="exportGeoJsonBtn" type="button" disabled>GeoJSON</button>
-            <button id="exportJsonBtn" type="button" disabled>JSON</button>
-          </div>
-          <button id="demoAnalysisBtn" type="button" data-en="Demo masks">데모 마스크</button>
-          <p class="note" data-en="Demo shapes and scores are synthetic.">데모 마스크의 도형·수치는 모두 합성 예시입니다.</p>
-        </section>
       </div>
-
-      <div class="menu-item">
-        <button class="menu-trigger" type="button" data-menu="detailMenu">
-          <span data-en="Details">판독 정보</span>
-          <span id="featureCount" class="status">0개</span>
-        </button>
-        <section id="detailMenu" class="menu-panel detail-panel">
-          <div id="featureDetail" class="detail-box">
-            AOI를 지정하고 분석을 실행하세요. 마스크를 클릭하면 근거와 신뢰도가 표시됩니다.
-          </div>
-        </section>
-      </div>
-    </nav>
-
-    <div class="topbar-actions">
-      <button id="quickDemo" class="primary run-action" type="button" data-en="Try demo">데모 시작</button>
-      <button id="runAnalysisBtn" class="run-action" type="button">SAM 분석</button>
-    </div>
-  </header>
-
-  <aside id="startHint" class="start-hint" data-en="Choose Try demo to generate sample shapes. Select a shape to inspect it, then open Results to export.">데모 시작으로 합성 도형을 만들어 보세요. 도형을 누르면 판독 정보가 열리고 결과 메뉴에서 내보낼 수 있습니다.</aside>
-  <div id="toast" class="toast" role="status" hidden></div>
-
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
-    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
-  <script src="src/app.js"></script>
-</body>
+      <p id="downloadStatus" role="status"></p>
+    </dialog>
+    <noscript>This interactive terrain explorer requires JavaScript.</noscript>
+    <script type="module" src="src/atlas/main.mjs"></script>
+  </body>
 </html>

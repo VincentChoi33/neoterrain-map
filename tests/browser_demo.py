@@ -26,7 +26,7 @@ def run(browser, width, height, locale):
 
     page.route("**/*", static_only)
     page.set_default_timeout(8000)
-    response = page.goto(SITE)
+    response = page.goto(SITE+"workspace.html")
     assert response.status == 200
     expected = "ko" if locale.startswith("ko") else "en"
     expect(page.locator("html")).to_have_attribute("lang", expected)
@@ -81,12 +81,12 @@ def run(browser, width, height, locale):
     page.keyboard.press("Escape")
     page.locator("#runAnalysisBtn").click()
     expect(page.locator("#toast")).to_contain_text("server address")
-    page.goto(SITE+"?lang=ko")
+    page.goto(SITE+"workspace.html?lang=ko")
     expect(page.locator("#quickDemo")).to_have_text("데모 시작")
     page.locator("#quickDemo").click()
     expect(page.locator("#analysisStatus")).to_have_text("합성 데모")
     page.locator("#languageToggle").click()
-    page.goto(SITE)
+    page.goto(SITE+"workspace.html")
     expect(page.locator("html")).to_have_attribute("lang", "en")
     assert not errors and not writes, (errors, writes)
     print(f"PASS {width}x{height} {locale}: {count} polygons, both languages and exports, no POST")

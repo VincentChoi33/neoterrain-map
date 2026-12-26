@@ -33,13 +33,16 @@ def exercise(browser, width, height, locale):
     page.on("pageerror", lambda e: issues.append(str(e)))
     page.on("response", lambda r: issues.append(r.status) if r.status >= 400 else None)
     page.set_default_timeout(5500)
-    page.goto(BASE + "?lang=en")
+    page.goto(BASE + "atlas.html?lang=en")
     loc = page.locator
     expect(loc("#loading")).to_be_hidden()
     expect(loc("#title")).to_have_text("Paldang Lake")
     expect(loc("#area")).to_contain_text("144.00")
     expect(loc("#divider")).to_be_in_viewport()
     expect(loc("#graph")).to_be_in_viewport()
+    plot = loc("#graph").bounding_box()
+    caption = loc(".trace-caption").bounding_box()
+    assert plot["height"] > 36 and plot["y"] + plot["height"] <= caption["y"] + 1
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert page.evaluate("document.querySelector('#raster').toDataURL().length>16000")
     loc("#divider").press("ArrowRight")
@@ -112,11 +115,11 @@ def exercise(browser, width, height, locale):
     loc("#learn").click()
     expect(loc("#method")).to_contain_text("WorldCover")
     page.keyboard.press("Escape")
-    page.goto(BASE + "?lang=ko&scene=jamsil")
+    page.goto(BASE + "atlas.html?lang=ko&scene=jamsil")
     expect(loc("#loading")).to_be_hidden()
     expect(loc("#title")).to_have_text("잠실")
     loc("#language").click()
-    page.goto(BASE)
+    page.goto(BASE+"atlas.html")
     expect(loc("#loading")).to_be_hidden()
     expect(loc("html")).to_have_attribute("lang", "en")
     assert not issues, issues
@@ -148,7 +151,7 @@ def check_relief(browser, webgl):
     page.on(
         "console", lambda e: issues.append(e.text[:110]) if e.type == "error" else None
     )
-    page.goto(BASE + "?view=3d&lang=en&scene=cheongpyeong")
+    page.goto(BASE + "atlas.html?view=3d&lang=en&scene=cheongpyeong")
     loc = page.locator
     expect(loc("#landform")).to_be_visible()
     expect(loc("#landformTitle")).to_contain_text("Cheongpyeong")
@@ -191,7 +194,7 @@ def check_relief(browser, webgl):
     page.wait_for_function('!location.search.includes("view=3d")')
     # If the user closes a deep link before the data arrives, loading
     # must complete in 2D and leave the dialog closed.
-    page.goto(BASE + "?view=3d&lang=en&scene=paldang", wait_until="domcontentloaded")
+    page.goto(BASE + "atlas.html?view=3d&lang=en&scene=paldang", wait_until="domcontentloaded")
     expect(loc("#landform")).to_be_visible()
     page.keyboard.press("Escape")
     expect(loc("#loading")).to_be_hidden()

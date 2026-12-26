@@ -18,7 +18,7 @@ jobs:
       - uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0
         with:
           node-version: "22"
-      - run: node --test tests/demo.test.cjs tests/atlas.test.mjs
+      - run: node --test tests/demo.test.cjs tests/atlas.test.mjs tests/ride.test.mjs
 
   browser:
     # The hosted Ubuntu image blocks the sandbox for this Chromium build.
@@ -40,10 +40,11 @@ jobs:
       - name: Check the production path with external requests blocked
         run: |
           mkdir -p "$RUNNER_TEMP/site/neoterrain-map"
-          cp -R assets src index.html workspace.html "$RUNNER_TEMP/site/neoterrain-map/"
+          cp -R assets src index.html atlas.html workspace.html "$RUNNER_TEMP/site/neoterrain-map/"
           python -m http.server 8140 --bind 127.0.0.1 --directory "$RUNNER_TEMP/site" &
           http_pid=$!
           trap 'kill "$http_pid"' EXIT
           export ATLAS_URL=http://127.0.0.1:8140/neoterrain-map/
           curl -fsS --retry 5 --retry-connrefused "$ATLAS_URL" -o /dev/null
+          RIDE_URL="$ATLAS_URL" python tests/browser_ride.py
           python tests/browser_atlas.py

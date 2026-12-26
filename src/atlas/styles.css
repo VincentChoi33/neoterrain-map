@@ -1134,3 +1134,15 @@ dialog .rights {
 #landform[aria-busy="true"] .sculpt > :not(#meshProgress) {
   visibility: hidden;
 }
+/* Size the plot independently of the canvas backing store in WebKit. */
+.plot-area {
+  position: relative;
+  min-height: 0;
+  min-width: 0;
+}
+.plot-area #graph {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}

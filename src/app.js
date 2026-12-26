@@ -723,7 +723,7 @@
   function toGeoJson() {
     return {
       type: "FeatureCollection",
-      name: "NeoTerrainMap no-go mask",
+      name: "Ridgeline terrain mask",
       metadata: {
         generatedAt: new Date().toISOString(),
         aoi: state.aoi,

@@ -1,6 +1,6 @@
 # Connect a SAM 3.1 server
 
-The browser can remember an endpoint from a previous session. The default development tunnel is temporary. Set the endpoint to a server you control before submitting an area.
+The browser can remember an endpoint from a previous session. A fresh browser starts with no server configured. Check the address before submitting an area. A server you configure receives the selected bounds and grid settings.
 
 The [tile exporter](../server/export_aoi_tiles.py) needs Pillow. The [segmentation script](../server/run_sam3_passability.py) uses PyTorch, OpenCV, NumPy, Pillow and the SAM 3 Python package. Supply a compatible local model checkpoint and tokenizer vocabulary. The model files are separate from this repository.
 

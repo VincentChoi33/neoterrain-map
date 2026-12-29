@@ -210,7 +210,7 @@ def check_relief(browser, webgl):
 
 if __name__ == "__main__":
     with sync_playwright() as p:
-        b = p.chromium.launch(headless=True, chromium_sandbox=True)
+        b = p.chromium.launch(channel="chromium", headless=True, chromium_sandbox=True)
         for args in [
             (1440, 900, "en-AU"),
             (390, 844, "ko-KR"),
@@ -226,6 +226,6 @@ if __name__ == "__main__":
                 if gl
                 else ["--disable-webgl"]
             )
-            b = p.chromium.launch(headless=True, chromium_sandbox=True, args=args)
+            b = p.chromium.launch(channel="chromium", headless=True, chromium_sandbox=True, args=args)
             check_relief(b, gl)
             b.close()

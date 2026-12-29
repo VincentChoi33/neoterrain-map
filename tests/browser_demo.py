@@ -95,7 +95,7 @@ def run(browser, width, height, locale):
 
 if __name__ == "__main__":
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(headless=True, chromium_sandbox=True)
+        browser = playwright.chromium.launch(channel="chromium", headless=True, chromium_sandbox=True)
         for viewport in [(1440, 900, "en-AU"), (390, 844, "ko-KR"), (768, 1024, "en-US"), (320, 700, "en-US")]:
             run(browser, *viewport)
         browser.close()

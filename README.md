@@ -86,8 +86,8 @@ node tools/ride-comparison.mjs washboard
 node tools/ride-response.mjs
 python3 -m venv .venv
 . .venv/bin/activate
-python -m pip install playwright==1.58.0
-python -m playwright install chromium --only-shell
+python -m pip install playwright==1.66.1
+python -m playwright install chromium --no-shell
 python tests/browser_ride.py
 python tests/browser_atlas.py
 ```

@@ -1,6 +1,6 @@
 // The track mesh, tyre model, and range sensor sample the very same surface.
 import * as T from "../../assets/drive/three.module.min.js";
-import { RGBELoader } from "../../assets/drive/RGBELoader.js";
+import { HDRLoader } from "../../assets/drive/HDRLoader.js";
 import { centre, hillside, smooth, clamp } from "./terrain.mjs";
 
 export function noiseSeed(seed) {
@@ -331,7 +331,7 @@ export function landscape(scene, run, light = false, invalidate = () => {}) {
   sky.renderOrder = light ? 10 : -10;
   group.add(sky);
   let stopped = false;
-  const env = new RGBELoader(manager).load(asset("alps_field_1k.hdr"), (hdr) => {
+  const env = new HDRLoader(manager).load(asset("alps_field_1k.hdr"), (hdr) => {
     if (stopped) {
       hdr.dispose();
       return;

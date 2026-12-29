@@ -206,7 +206,7 @@ if __name__ == "__main__":
                 if gl
                 else ["--disable-webgl"]
             )
-            b = p.chromium.launch(headless=True, chromium_sandbox=True, args=args)
+            b = p.chromium.launch(channel="chromium", headless=True, chromium_sandbox=True, args=args)
             for size in sizes:
                 exercise(b, *size, gl)
             b.close()

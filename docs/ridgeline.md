@@ -97,7 +97,7 @@ Vehicle parts, road shapes, trees, rocks and point clouds are generated in code.
 - [Rocky Trail](https://polyhaven.com/a/rocky_trail) provides the road diffuse and OpenGL normal textures.
 - [Rock Face](https://polyhaven.com/a/rock_face) and [Aerial Grass Rock](https://polyhaven.com/a/aerial_grass_rock) provide verge textures.
 - [Alps Field](https://polyhaven.com/a/alps_field) supplies the 1K environment map.
-- [Three.js and RGBELoader](../assets/drive/three-LICENSE.txt) are from `three` 0.160.1 under MIT. The loader imports the bundled module by relative path.
+- [Three.js and HDRLoader](../assets/drive/three-LICENSE.txt) are from `three` 0.188.0 under MIT. To reproduce the module, run `esbuild build/three.module.js --bundle --format=esm --minify --supported:template-literal=false --legal-comments=inline --outfile=three.module.min.js` with esbuild 0.28.2 in the unpacked Three.js package. The loader is `examples/jsm/loaders/HDRLoader.js` with its import changed from `three` to `./three.module.min.js` and the trailing blank line removed. No CDN is needed to run the ride.
 - [Lucide](../assets/drive/lucide-LICENSE.txt) icons are from `lucide-static` 0.468.0. [Space Grotesk](../assets/drive/space-LICENSE.txt), [Barlow Condensed](../assets/drive/barlow-LICENSE.txt) and [IBM Plex Mono](../assets/explorer/plex-LICENSE.txt) are Latin files from Fontsource 6.0.0 under the SIL Open Font License.
 
 The satellite scenes have [separate provenance and terms](data.md). No new repository-wide licence is granted here.
